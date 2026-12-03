@@ -9,12 +9,15 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import edu.bu.reptrack.domain.profile.FitnessGoal
+import edu.bu.reptrack.domain.profile.PlanType
 import edu.bu.reptrack.domain.profile.StarterPlan
 import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.profile.UserProfile
 import edu.bu.reptrack.domain.workout.StarterRoutines
+import edu.bu.reptrack.domain.workout.SuggestedRoutines
 import edu.bu.reptrack.domain.workout.WeekActivity
 import edu.bu.reptrack.domain.workout.WorkoutTemplate
 import edu.bu.reptrack.ui.theme.RepTrackTheme
@@ -39,6 +42,9 @@ class WorkoutsScreenTest {
     private var chosenPlace: TrainingPlace? = null
     private var planOpened = false
     private var openedRoutine: String? = null
+    private var createdName: String? = null
+    private var addedSuggestion: String? = null
+    private var createdOpened = false
 
     private fun show(state: WorkoutsUiState) {
         composeRule.setContent {
@@ -51,9 +57,59 @@ class WorkoutsScreenTest {
                     onSetUpPlan = { setUpClicked = true },
                     onOpenPlan = { planOpened = true },
                     onOpenRoutine = { openedRoutine = it },
+                    onCreateRoutine = { createdName = it },
+                    onAddSuggested = { addedSuggestion = it },
+                    onCreatedRoutineOpened = { createdOpened = true },
                 )
             }
         }
+    }
+
+    @Test
+    fun emptyWorkout_startsTheFreeWorkout() {
+        show(stateFor(null))
+
+        composeRule.onNodeWithTag("start_free").performScrollTo().performClick()
+
+        assertEquals("free", startedRoutine)
+    }
+
+    @Test
+    fun newRoutine_asksForAName_thenReportsIt() {
+        show(stateFor(null))
+
+        composeRule.onNodeWithTag("new_routine").performScrollTo().performClick()
+        composeRule.onNodeWithTag("plan_name_input").performTextInput("Chest day")
+        composeRule.onNodeWithTag("plan_name_save").performClick()
+
+        assertEquals("Chest day", createdName)
+    }
+
+    @Test
+    fun suggestedRoutines_listThem_andPickingOneReportsIt() {
+        show(stateFor(null).copy(suggestedRoutines = SuggestedRoutines.forPlan(PlanType.UPPER_LOWER)))
+
+        composeRule.onNodeWithTag("suggested_routines").performScrollTo().performClick()
+        composeRule.onNodeWithTag("suggested_push").performClick()
+
+        assertEquals("push", addedSuggestion)
+    }
+
+    @Test
+    fun noSuggestions_hidesTheRow() {
+        show(stateFor(null).copy(suggestedRoutines = emptyList()))
+
+        composeRule.onNodeWithTag("suggested_routines").assertDoesNotExist()
+    }
+
+    @Test
+    fun aRoutineJustMade_opensRightAway() {
+        show(stateFor(null).copy(createdRoutineId = "custom_1"))
+
+        composeRule.waitForIdle()
+
+        assertEquals("custom_1", openedRoutine)
+        assertTrue(createdOpened)
     }
 
     private fun stateFor(profile: UserProfile?): WorkoutsUiState {

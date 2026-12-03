@@ -3,6 +3,7 @@ package edu.bu.reptrack.testing
 import edu.bu.reptrack.data.profile.ProfileRepository
 import edu.bu.reptrack.domain.profile.UserProfile
 import edu.bu.reptrack.domain.settings.ThemeMode
+import edu.bu.reptrack.domain.units.UnitPrefs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -22,6 +23,14 @@ class FakeProfileRepository(
     private val themeModeFlow = MutableStateFlow(ThemeMode.DARK)
     override val themeMode: Flow<ThemeMode> = themeModeFlow
     val savedThemeMode: ThemeMode get() = themeModeFlow.value
+
+    private val unitsFlow = MutableStateFlow(UnitPrefs())
+    override val units: Flow<UnitPrefs> = unitsFlow
+    val savedUnits: UnitPrefs get() = unitsFlow.value
+
+    override suspend fun setUnits(units: UnitPrefs) {
+        unitsFlow.value = units
+    }
 
     override suspend fun setThemeMode(mode: ThemeMode) {
         themeModeFlow.value = mode

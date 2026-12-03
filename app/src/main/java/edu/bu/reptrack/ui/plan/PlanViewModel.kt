@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import edu.bu.reptrack.RepTrackApplication
 import edu.bu.reptrack.data.plan.NewRoutine
 import edu.bu.reptrack.data.plan.PlanRepository
+import edu.bu.reptrack.data.plan.startFromSuggested
 import edu.bu.reptrack.data.profile.ProfileRepository
 import edu.bu.reptrack.data.run.RunRepository
 import edu.bu.reptrack.data.workout.WorkoutRepository
@@ -150,8 +151,7 @@ class PlanViewModel(
     fun startFromSuggested() {
         val state = uiState.value
         if (state.isCustom || state.routines.isEmpty()) return
-        val routines = state.routines.map { NewRoutine(it.name, it.exercises) }
-        save { planRepository.startCustomPlan(routines, CustomPlan.rotation(routines.size, state.trainingDays)) }
+        save { planRepository.startFromSuggested(state.routines, state.trainingDays) }
     }
 
     /** Starts an empty plan with one routine called [name], on the current training days, and opens it. */

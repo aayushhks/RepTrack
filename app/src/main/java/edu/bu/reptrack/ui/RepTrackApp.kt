@@ -55,6 +55,8 @@ import edu.bu.reptrack.ui.plan.RoutineRoute
 import edu.bu.reptrack.ui.navigation.TopLevelDestination
 import edu.bu.reptrack.ui.profile.ProfileRoute
 import edu.bu.reptrack.ui.progress.ProgressRoute
+import edu.bu.reptrack.ui.progress.WorkoutDetailRoute
+import edu.bu.reptrack.ui.session.SessionPickerRoute
 import edu.bu.reptrack.ui.session.WorkoutSessionRoute
 import edu.bu.reptrack.ui.setup.GoalSetupRoute
 import edu.bu.reptrack.ui.run.RunDetailRoute
@@ -97,6 +99,7 @@ private val fullScreenRoutes = setOf(
     Routes.SIGN_IN,
     Routes.GOAL_SETUP,
     Routes.WORKOUT_SESSION,
+    Routes.SESSION_PICK,
     Routes.RUN,
     Routes.RUN_STORY,
     // Opened from a workout, which is full screen too.
@@ -338,7 +341,11 @@ fun RepTrackNavHost(
                         arguments = listOf(navArgument(Routes.ARG_ROUTINE_ID) { type = NavType.StringType }),
                         enterTransition = { slideInFromRight() },
                         popExitTransition = { slideOutToRight() },
-                    ) {
+                    ) { entry ->
+                        // The picker puts its pick in this entry's saved state; the workout adds it once.
+                        val picked by entry.savedStateHandle
+                            .getStateFlow<String?>(Routes.KEY_PICKED_EXERCISE, null)
+                            .collectAsStateWithLifecycle()
                         // The routine id reaches the ViewModel through its SavedStateHandle.
                         WorkoutSessionRoute(
                             onFinished = {
@@ -348,6 +355,24 @@ fun RepTrackNavHost(
                             },
                             onLeave = { navController.popBackStack() },
                             onHowTo = { name -> navController.navigate(Routes.howTo(name)) },
+                            onAddExercise = { navController.navigate(Routes.SESSION_PICK) { launchSingleTop = true } },
+                            pickedExercise = picked,
+                            onPickedHandled = { entry.savedStateHandle[Routes.KEY_PICKED_EXERCISE] = null },
+                        )
+                    }
+                    // The picker for adding an exercise to the workout in progress. The pick goes back
+                    // to the workout through its SavedStateHandle, which the workout's ViewModel reads.
+                    composable(
+                        route = Routes.SESSION_PICK,
+                        enterTransition = { slideInFromRight() },
+                        popExitTransition = { slideOutToRight() },
+                    ) {
+                        SessionPickerRoute(
+                            onBack = { navController.popBackStack() },
+                            onPicked = { name ->
+                                navController.previousBackStackEntry?.savedStateHandle?.set(Routes.KEY_PICKED_EXERCISE, name)
+                                navController.popBackStack()
+                            },
                         )
                     }
                 }
@@ -375,7 +400,16 @@ fun RepTrackNavHost(
                         ProgressRoute(
                             onStartWorkout = { navController.navigateToTab(TopLevelDestination.WORKOUTS) },
                             onOpenRun = { runId -> navController.navigate(Routes.runDetail(runId)) },
+                            onOpenWorkout = { id -> navController.navigate(Routes.workoutDetail(id)) },
                         )
+                    }
+                    composable(
+                        route = Routes.WORKOUT_DETAIL,
+                        arguments = listOf(navArgument(Routes.ARG_WORKOUT_ID) { type = NavType.LongType }),
+                        enterTransition = { slideInFromRight() },
+                        popExitTransition = { slideOutToRight() },
+                    ) {
+                        WorkoutDetailRoute(onBack = { navController.popBackStack() })
                     }
                     composable(
                         route = Routes.RUN_DETAIL,

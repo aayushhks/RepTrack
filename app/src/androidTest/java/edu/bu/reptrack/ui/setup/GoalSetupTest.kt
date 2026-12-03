@@ -53,6 +53,9 @@ class GoalSetupTest {
         composeRule.onNodeWithTag("field_weight").performScrollTo().performTextInput("82")
         composeRule.onNodeWithTag("field_goal_weight").performScrollTo().performTextInput("76")
         composeRule.onNodeWithText("Build muscle").performScrollTo().performClick()
+        // A gender has to be picked before the plan can start.
+        composeRule.onNodeWithText("Start my plan").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithTag("gender_female").performScrollTo().performClick()
 
         composeRule.onNodeWithTag("plan_summary")
             .performScrollTo()
@@ -62,6 +65,7 @@ class GoalSetupTest {
 
         composeRule.waitUntil(timeoutMillis = 5_000) { finished.get() }
         assertEquals(76f, repository.savedProfile?.goalWeightKg)
+        assertEquals(edu.bu.reptrack.domain.profile.Gender.FEMALE, repository.savedProfile?.gender)
         assertTrue(repository.setupDone)
     }
 

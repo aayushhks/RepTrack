@@ -3,6 +3,7 @@ package edu.bu.reptrack.ui.setup
 import androidx.lifecycle.SavedStateHandle
 import edu.bu.reptrack.domain.profile.FieldError
 import edu.bu.reptrack.domain.profile.FitnessGoal
+import edu.bu.reptrack.domain.profile.Gender
 import edu.bu.reptrack.domain.profile.PlanType
 import edu.bu.reptrack.domain.profile.StarterPlan
 import edu.bu.reptrack.domain.profile.TrainingPlace
@@ -10,7 +11,12 @@ import edu.bu.reptrack.domain.profile.UserProfile
 import edu.bu.reptrack.testing.FakeProfileRepository
 import edu.bu.reptrack.testing.FakeWeightRepository
 import edu.bu.reptrack.testing.MainDispatcherRule
+import edu.bu.reptrack.domain.units.DistanceUnit
+import edu.bu.reptrack.domain.units.HeightUnit
+import edu.bu.reptrack.domain.units.UnitPrefs
+import edu.bu.reptrack.domain.units.WeightUnit
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -37,6 +43,7 @@ class GoalSetupViewModelTest {
         onHeightChange("178")
         onWeightChange("82")
         onGoalWeightChange("76")
+        onGenderSelected(Gender.FEMALE)
     }
 
     @Test
@@ -102,7 +109,7 @@ class GoalSetupViewModelTest {
         advanceUntilIdle()
 
         assertEquals(
-            UserProfile(178f, 82f, 76f, FitnessGoal.LOSE_WEIGHT, TrainingPlace.GYM),
+            UserProfile(178f, 82f, 76f, FitnessGoal.LOSE_WEIGHT, TrainingPlace.GYM, Gender.FEMALE),
             repository.savedProfile,
         )
         assertTrue(viewModel.uiState.value.isDone)
@@ -122,7 +129,7 @@ class GoalSetupViewModelTest {
 
     @Test
     fun editingOnlyTheGoal_doesNotLogTheSameWeightAgain() = runTest {
-        repository.saveProfile(UserProfile(178f, 82f, 76f, FitnessGoal.LOSE_WEIGHT, TrainingPlace.GYM))
+        repository.saveProfile(UserProfile(178f, 82f, 76f, FitnessGoal.LOSE_WEIGHT, TrainingPlace.GYM, Gender.MALE))
         weights.addWeight(82f, loggedAt = 500L)
         val viewModel = newViewModel()
         advanceUntilIdle()
@@ -137,7 +144,7 @@ class GoalSetupViewModelTest {
 
     @Test
     fun editingTheWeight_logsTheNewWeight() = runTest {
-        repository.saveProfile(UserProfile(178f, 82f, 76f, FitnessGoal.LOSE_WEIGHT, TrainingPlace.GYM))
+        repository.saveProfile(UserProfile(178f, 82f, 76f, FitnessGoal.LOSE_WEIGHT, TrainingPlace.GYM, Gender.MALE))
         weights.addWeight(82f, loggedAt = 500L)
         val viewModel = newViewModel()
         advanceUntilIdle()
@@ -188,7 +195,7 @@ class GoalSetupViewModelTest {
 
     @Test
     fun savedProfile_opensTheFormFilledIn_forEditing() = runTest {
-        repository.saveProfile(UserProfile(178f, 82.5f, 76f, FitnessGoal.BUILD_MUSCLE, TrainingPlace.HOME))
+        repository.saveProfile(UserProfile(178f, 82.5f, 76f, FitnessGoal.BUILD_MUSCLE, TrainingPlace.HOME, Gender.FEMALE))
 
         val state = newViewModel().uiState.value
 
@@ -197,7 +204,40 @@ class GoalSetupViewModelTest {
         assertEquals("76", state.goalWeight)
         assertEquals(FitnessGoal.BUILD_MUSCLE, state.goal)
         assertEquals(TrainingPlace.HOME, state.place)
+        assertEquals(Gender.FEMALE, state.gender)
         assertTrue(state.canSave)
+    }
+
+    @Test
+    fun aProfileSavedBeforeGenderWasAsked_mustPickOneToSave() = runTest {
+        repository.saveProfile(UserProfile(178f, 82f, 76f, FitnessGoal.BUILD_MUSCLE, TrainingPlace.GYM))
+        val viewModel = newViewModel()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.gender)
+        assertFalse(viewModel.uiState.value.canSave)
+
+        viewModel.onGenderSelected(Gender.MALE)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.canSave)
+    }
+
+    @Test
+    fun gender_isRequired_savedWithTheProfile_andChangeable() = runTest {
+        val viewModel = newViewModel()
+        viewModel.onHeightChange("178")
+        viewModel.onWeightChange("82")
+        viewModel.onGoalWeightChange("76")
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.canSave)
+
+        viewModel.onGenderSelected(Gender.FEMALE)
+        viewModel.onGenderSelected(Gender.MALE)
+        viewModel.save()
+        advanceUntilIdle()
+
+        assertEquals(Gender.MALE, repository.savedProfile?.gender)
     }
 
     @Test
@@ -207,5 +247,54 @@ class GoalSetupViewModelTest {
         val state = newViewModel(SavedStateHandle(mapOf("height" to "190"))).uiState.value
 
         assertEquals("190", state.height)
+    }
+
+    private fun imperialViewModel() =
+        GoalSetupViewModel(
+            repository,
+            weights,
+            SavedStateHandle(),
+            now = { clock },
+            units = flowOf(UnitPrefs(WeightUnit.LB, HeightUnit.FT_IN, DistanceUnit.MI)),
+        )
+
+    @Test
+    fun inPoundsAndFeet_saveStoresKilogramsAndCentimeters() = runTest {
+        val viewModel = imperialViewModel()
+        viewModel.onHeightFeetChange("5")
+        viewModel.onHeightInchesChange("10")
+        viewModel.onWeightChange("180")
+        viewModel.onGoalWeightChange("170")
+        viewModel.onGenderSelected(Gender.MALE)
+        advanceUntilIdle()
+
+        viewModel.save()
+        advanceUntilIdle()
+
+        val saved = repository.savedProfile!!
+        assertEquals(177.8f, saved.heightCm, 0.1f)
+        assertEquals(81.6f, saved.weightKg, 0.1f)
+        assertEquals(77.1f, saved.goalWeightKg, 0.1f)
+    }
+
+    @Test
+    fun inFeetAndInches_elevenInchesIsTheMost() = runTest {
+        val viewModel = imperialViewModel()
+        viewModel.onHeightFeetChange("5")
+        viewModel.onHeightInchesChange("12")
+        advanceUntilIdle()
+
+        assertEquals(FieldError.OUT_OF_RANGE, viewModel.uiState.value.heightInchesError)
+    }
+
+    @Test
+    fun inPounds_aSavedProfileOpensInPounds() = runTest {
+        repository.saveProfile(UserProfile(177.8f, 81.65f, 77.1f, FitnessGoal.STAY_FIT, TrainingPlace.GYM, Gender.MALE))
+
+        val state = imperialViewModel().uiState.value
+
+        assertEquals("180", state.weight)
+        assertEquals("5", state.heightFeet)
+        assertEquals("10", state.heightInches)
     }
 }

@@ -16,6 +16,9 @@ import kotlinx.coroutines.flow.combine
  */
 class FakePlanRepository : PlanRepository {
     val edits = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+
+    /** The weight planned for each exercise: routine id, then exercise name. */
+    val targets = MutableStateFlow<Map<String, Map<String, Float>>>(emptyMap())
     val days = MutableStateFlow<Set<DayOfWeek>>(emptySet())
 
     /** The user's own routines: id to name, in order. */
@@ -37,6 +40,16 @@ class FakePlanRepository : PlanRepository {
     override suspend fun resetRoutine(routineId: String) {
         check()
         edits.value = edits.value - routineId
+        targets.value = targets.value - routineId
+    }
+
+    override fun observeTargetWeights(): Flow<Map<String, Map<String, Float>>> = targets
+
+    override suspend fun setTargetWeight(routineId: String, exerciseName: String, weightKg: Float?) {
+        check()
+        val routineTargets = targets.value[routineId].orEmpty()
+        val changed = if (weightKg == null) routineTargets - exerciseName else routineTargets + (exerciseName to weightKg)
+        targets.value = if (changed.isEmpty()) targets.value - routineId else targets.value + (routineId to changed)
     }
 
     override fun observeTrainingDays(): Flow<Set<DayOfWeek>> = days
@@ -53,8 +66,9 @@ class FakePlanRepository : PlanRepository {
     override suspend fun startCustomPlan(routines: List<NewRoutine>, schedule: Map<DayOfWeek, Int>): List<String> {
         check()
         clearOwn()
-        val ids = routines.map { "custom_${++lastId}" }
+        val ids = routines.map { it.id ?: "custom_${++lastId}" }
         edits.value = edits.value + routines.mapIndexed { index, routine -> ids[index] to routine.exercises }.filter { it.second.isNotEmpty() }
+        targets.value = targets.value + routines.mapIndexed { index, routine -> ids[index] to routine.targets }.filter { it.second.isNotEmpty() }
         ownRoutines.value = routines.mapIndexed { index, routine -> ids[index] to routine.name }
         this.schedule.value = schedule.mapValues { (_, index) -> ids[index] }
         return ids
@@ -64,6 +78,7 @@ class FakePlanRepository : PlanRepository {
         check()
         val id = "custom_${++lastId}"
         if (routine.exercises.isNotEmpty()) edits.value = edits.value + (id to routine.exercises)
+        if (routine.targets.isNotEmpty()) targets.value = targets.value + (id to routine.targets)
         ownRoutines.value = ownRoutines.value + (id to routine.name)
         return id
     }
@@ -76,6 +91,7 @@ class FakePlanRepository : PlanRepository {
     override suspend fun deleteRoutine(id: String, schedule: Map<DayOfWeek, String>) {
         check()
         edits.value = edits.value - id
+        targets.value = targets.value - id
         ownRoutines.value = ownRoutines.value.filter { it.first != id }
         this.schedule.value = schedule
     }
@@ -92,6 +108,7 @@ class FakePlanRepository : PlanRepository {
 
     private fun clearOwn() {
         edits.value = edits.value - ownRoutines.value.map { it.first }.toSet()
+        targets.value = targets.value - ownRoutines.value.map { it.first }.toSet()
         ownRoutines.value = emptyList()
         schedule.value = emptyMap()
     }

@@ -62,6 +62,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.bu.reptrack.R
 import edu.bu.reptrack.domain.run.RunFormat
+import edu.bu.reptrack.domain.units.DistanceUnit
 import edu.bu.reptrack.ui.components.Overline
 import edu.bu.reptrack.ui.theme.Chalk
 import edu.bu.reptrack.ui.theme.Ember
@@ -70,6 +71,11 @@ import edu.bu.reptrack.ui.theme.Ink
 import edu.bu.reptrack.ui.theme.Lime
 import edu.bu.reptrack.ui.theme.RepTrackTheme
 import edu.bu.reptrack.ui.theme.statStyle
+import edu.bu.reptrack.ui.units.LocalUnits
+import edu.bu.reptrack.ui.units.distanceLabel
+import edu.bu.reptrack.ui.units.distanceNumber
+import edu.bu.reptrack.ui.units.paceText
+import edu.bu.reptrack.ui.units.weightText
 
 /**
  * Connects the run screen to its ViewModel. It also asks for the location permission (and on
@@ -196,19 +202,24 @@ fun RunScreen(
                 ) {
                     val distanceSize = with(LocalDensity.current) { 128.dp.toSp() }
                     Text(
-                        text = RunFormat.km(state.distanceM),
+                        text = distanceNumber(state.distanceM),
                         style = statStyle(distanceSize),
                         color = Ink,
                         maxLines = 1,
                         modifier = Modifier.testTag("run_distance"),
                     )
-                    Overline(stringResource(R.string.run_distance_unit), color = Ink)
+                    Overline(
+                        stringResource(
+                            if (LocalUnits.current.distance == DistanceUnit.MI) R.string.run_distance_unit_mi else R.string.run_distance_unit,
+                        ),
+                        color = Ink,
+                    )
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (!state.weightKnown) {
                         Text(
-                            text = stringResource(R.string.run_weight_hint),
+                            text = stringResource(R.string.run_weight_hint, weightText(RunViewModel.DEFAULT_WEIGHT_KG)),
                             style = MaterialTheme.typography.bodySmall,
                             color = Ink,
                         )
@@ -242,7 +253,7 @@ fun RunScreen(
                     )
                     PanelStat(
                         label = stringResource(R.string.run_pace),
-                        value = stringResource(R.string.run_pace_value, RunFormat.pace(state.paceSecondsPerKm)),
+                        value = stringResource(R.string.run_pace_value, paceText(state.paceSecondsPerKm), distanceLabel()),
                         tag = "run_pace",
                         modifier = Modifier.weight(1f),
                     )

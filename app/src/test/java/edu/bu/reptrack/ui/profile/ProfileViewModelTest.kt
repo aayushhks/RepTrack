@@ -1,15 +1,24 @@
 package edu.bu.reptrack.ui.profile
 
 import edu.bu.reptrack.data.auth.AuthUser
+import edu.bu.reptrack.domain.backup.BackupCounts
+import edu.bu.reptrack.domain.backup.BackupResult
+import edu.bu.reptrack.domain.backup.RestoreResult
 import edu.bu.reptrack.domain.profile.FitnessGoal
 import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.profile.UserProfile
 import edu.bu.reptrack.domain.settings.ThemeMode
+import edu.bu.reptrack.domain.units.DistanceUnit
+import edu.bu.reptrack.domain.units.HeightUnit
+import edu.bu.reptrack.domain.units.UnitPrefs
+import edu.bu.reptrack.domain.units.WeightUnit
 import edu.bu.reptrack.testing.FakeAuthRepository
+import edu.bu.reptrack.testing.FakeBackupRepository
 import edu.bu.reptrack.testing.FakeProfileRepository
 import edu.bu.reptrack.testing.FakeWorkoutRepository
 import edu.bu.reptrack.testing.MainDispatcherRule
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -38,9 +47,10 @@ class ProfileViewModelTest {
     private val profiles = FakeProfileRepository()
     private val workouts = FakeWorkoutRepository(now = { clock })
     private val stats = UserProfile(178f, 82f, 76f, FitnessGoal.BUILD_MUSCLE, TrainingPlace.GYM)
+    private val backups = FakeBackupRepository()
 
     private fun newViewModel(auth: FakeAuthRepository) =
-        ProfileViewModel(profiles, auth, workouts, now = { clock }, zone = ZoneOffset.UTC)
+        ProfileViewModel(profiles, auth, workouts, backups, now = { clock }, zone = ZoneOffset.UTC)
 
     // uiState only updates while someone collects it, like the screen does.
     private fun TestScope.startCollecting(viewModel: ProfileViewModel) {
@@ -85,7 +95,20 @@ class ProfileViewModelTest {
         startCollecting(viewModel)
 
         assertEquals(2, viewModel.uiState.value.workoutsThisWeek)
-        assertEquals(1100f, viewModel.uiState.value.volumeThisWeekKg)
+        assertEquals(2, viewModel.uiState.value.weekWorkouts.size)
+        assertTrue(viewModel.uiState.value.weekWorkouts.all { it.name == "Upper body" && it.finishedAt >= tuesday })
+    }
+
+    @Test
+    fun thisWeek_listsNewestFirst_withNameAndDate() = runTest {
+        finishWorkout(at = tuesday, weightKg = 60f, reps = 10)
+        finishWorkout(at = wednesday, weightKg = 50f, reps = 10)
+        clock = wednesday
+
+        val viewModel = newViewModel(FakeAuthRepository())
+        startCollecting(viewModel)
+
+        assertEquals(listOf(wednesday, tuesday), viewModel.uiState.value.weekWorkouts.map { it.finishedAt })
     }
 
     @Test
@@ -128,5 +151,108 @@ class ProfileViewModelTest {
 
         assertEquals(ThemeMode.LIGHT, profiles.savedThemeMode)
         assertEquals(ThemeMode.LIGHT, viewModel.uiState.value.themeMode)
+    }
+
+    @Test
+    fun backUp_showsBusyThenTheResult_andTheLastBackupTime() = runTest {
+        val counts = BackupCounts(workouts = 2, runs = 1, weights = 3)
+        backups.nextBackup = BackupResult.Success(counts)
+        backups.gate = CompletableDeferred()
+        val viewModel = newViewModel(FakeAuthRepository(AuthUser("u1", "a@bu.edu")))
+        startCollecting(viewModel)
+
+        viewModel.backUp()
+        assertTrue(viewModel.uiState.value.backupBusy)
+        assertNull(viewModel.uiState.value.backupMessage)
+
+        backups.gate!!.complete(Unit)
+        backups.lastBackup.value = 5_000L
+
+        val state = viewModel.uiState.value
+        assertFalse(state.backupBusy)
+        assertEquals(BackupMessage.BackedUp(counts), state.backupMessage)
+        assertEquals(5_000L, state.lastBackupAt)
+    }
+
+    @Test
+    fun aSecondTap_whileBusy_isIgnored() = runTest {
+        backups.gate = CompletableDeferred()
+        val viewModel = newViewModel(FakeAuthRepository(AuthUser("u1", "a@bu.edu")))
+        startCollecting(viewModel)
+
+        viewModel.backUp()
+        viewModel.backUp()
+        viewModel.restore()
+
+        assertEquals(1, backups.backUpCalls)
+        assertEquals(0, backups.restoreCalls)
+    }
+
+    @Test
+    fun backUp_failure_isShown() = runTest {
+        backups.nextBackup = BackupResult.Failed
+        val viewModel = newViewModel(FakeAuthRepository(AuthUser("u1", "a@bu.edu")))
+        startCollecting(viewModel)
+
+        viewModel.backUp()
+
+        assertEquals(BackupMessage.Failed, viewModel.uiState.value.backupMessage)
+        assertFalse(viewModel.uiState.value.backupBusy)
+    }
+
+    @Test
+    fun restore_showsWhatCameBack_orThatThereWasNothing() = runTest {
+        val added = BackupCounts(workouts = 4)
+        backups.nextRestore = RestoreResult.Success(added)
+        val viewModel = newViewModel(FakeAuthRepository(AuthUser("u1", "a@bu.edu")))
+        startCollecting(viewModel)
+
+        viewModel.restore()
+        assertEquals(BackupMessage.Restored(added), viewModel.uiState.value.backupMessage)
+
+        backups.nextRestore = RestoreResult.NothingToRestore
+        viewModel.restore()
+        assertEquals(BackupMessage.NothingToRestore, viewModel.uiState.value.backupMessage)
+    }
+
+    @Test
+    fun otherAccountData_showsTheChoice_andChoosingBacksUpRightAway() = runTest {
+        backups.otherAccount.value = true
+        backups.nextBackup = BackupResult.Success(BackupCounts(workouts = 1))
+        val viewModel = newViewModel(FakeAuthRepository(AuthUser("u1", "a@bu.edu")))
+        startCollecting(viewModel)
+        assertTrue(viewModel.uiState.value.backupOtherAccount)
+
+        viewModel.useDataWithThisAccount()
+
+        assertEquals(1, backups.useDataCalls)
+        assertEquals(1, backups.backUpCalls)
+        assertFalse(viewModel.uiState.value.backupOtherAccount)
+    }
+
+    @Test
+    fun aNewBackup_clearsTheOldMessage() = runTest {
+        backups.nextBackup = BackupResult.Failed
+        val viewModel = newViewModel(FakeAuthRepository(AuthUser("u1", "a@bu.edu")))
+        startCollecting(viewModel)
+        viewModel.backUp()
+
+        backups.gate = CompletableDeferred()
+        viewModel.backUp()
+
+        assertNull(viewModel.uiState.value.backupMessage)
+    }
+
+    @Test
+    fun units_startMetric_andAChoiceIsSaved() = runTest {
+        val viewModel = newViewModel(FakeAuthRepository())
+        startCollecting(viewModel)
+        assertEquals(UnitPrefs(), viewModel.uiState.value.units)
+
+        val imperial = UnitPrefs(WeightUnit.LB, HeightUnit.FT_IN, DistanceUnit.MI)
+        viewModel.setUnits(imperial)
+
+        assertEquals(imperial, profiles.savedUnits)
+        assertEquals(imperial, viewModel.uiState.value.units)
     }
 }

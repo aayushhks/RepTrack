@@ -55,10 +55,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.bu.reptrack.R
 import edu.bu.reptrack.domain.profile.FieldError
 import edu.bu.reptrack.domain.profile.WeightGoalGap
-import edu.bu.reptrack.domain.profile.formatKg
 import edu.bu.reptrack.domain.profile.weightGoalGap
 import edu.bu.reptrack.domain.run.RunFormat
 import edu.bu.reptrack.domain.run.RunSummary
+import edu.bu.reptrack.ui.units.bodyWeightErrorText
+import edu.bu.reptrack.ui.units.distanceLabel
+import edu.bu.reptrack.ui.units.distanceNumber
+import edu.bu.reptrack.ui.units.paceText
+import edu.bu.reptrack.ui.units.weightLabel
+import edu.bu.reptrack.ui.units.weightText
 import edu.bu.reptrack.domain.weight.WeightEntry
 import edu.bu.reptrack.domain.workout.SessionSummary
 import edu.bu.reptrack.domain.workout.WorkoutSession
@@ -78,6 +83,7 @@ import kotlin.math.roundToInt
 fun ProgressRoute(
     onStartWorkout: () -> Unit,
     onOpenRun: (runId: Long) -> Unit,
+    onOpenWorkout: (workoutId: Long) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ProgressViewModel = viewModel(factory = ProgressViewModel.Factory),
 ) {
@@ -95,6 +101,7 @@ fun ProgressRoute(
         onRetry = viewModel::retry,
         onDismissMessage = viewModel::dismissMessage,
         onOpenRun = onOpenRun,
+        onOpenWorkout = onOpenWorkout,
         modifier = modifier,
     )
 }
@@ -116,6 +123,8 @@ fun ProgressScreen(
     modifier: Modifier = Modifier,
     /** A run card was tapped: open it on its map. */
     onOpenRun: (runId: Long) -> Unit = {},
+    /** A workout card was tapped: open what was done in it. */
+    onOpenWorkout: (workoutId: Long) -> Unit = {},
 ) {
     if (state.loadFailed) {
         Box(
@@ -205,7 +214,10 @@ fun ProgressScreen(
                 contentType = { item -> if (item is HistoryItem.Run) "run" else "workout" },
             ) { item ->
                 when (item) {
-                    is HistoryItem.Workout -> HistoryCard(summary = item.summary)
+                    is HistoryItem.Workout -> HistoryCard(
+                        summary = item.summary,
+                        onClick = { onOpenWorkout(item.summary.session.id) },
+                    )
                     is HistoryItem.Run -> RunHistoryCard(run = item.run, onClick = { onOpenRun(item.run.id) })
                 }
             }
@@ -246,7 +258,7 @@ private fun WeekTotalsRow(week: WeekTotals) {
         )
         StatTile(
             label = stringResource(R.string.progress_week_distance),
-            value = stringResource(R.string.progress_km, RunFormat.km(week.distanceM)),
+            value = stringResource(R.string.progress_km, distanceNumber(week.distanceM), distanceLabel()),
             modifier = Modifier.weight(1f),
         )
         StatTile(
@@ -319,7 +331,7 @@ private fun WeightCard(
                         .semantics(mergeDescendants = true) {},
                 ) {
                     Text(
-                        text = stringResource(R.string.weight_kg, formatKg(weight.latest.weightKg)),
+                        text = weightText(weight.latest.weightKg),
                         style = MaterialTheme.typography.displaySmall,
                         modifier = Modifier.testTag("weight_current"),
                     )
@@ -368,8 +380,8 @@ private fun changeText(weight: WeightSummary): String {
     val since = formatWorkoutDate(weight.start.loggedAt)
     return when {
         abs(change) < 0.05f -> stringResource(R.string.weight_change_none, since)
-        change < 0 -> stringResource(R.string.weight_change_down, formatKg(-change), since)
-        else -> stringResource(R.string.weight_change_up, formatKg(change), since)
+        change < 0 -> stringResource(R.string.weight_change_down, weightText(-change), since)
+        else -> stringResource(R.string.weight_change_up, weightText(change), since)
     }
 }
 
@@ -377,13 +389,13 @@ private fun changeText(weight: WeightSummary): String {
 private fun chartDescription(weight: WeightSummary): String {
     val trend = stringResource(
         R.string.weight_chart_description,
-        formatKg(weight.chartStart.weightKg),
+        weightText(weight.chartStart.weightKg),
         formatWorkoutDate(weight.chartStart.loggedAt),
-        formatKg(weight.latest.weightKg),
+        weightText(weight.latest.weightKg),
         formatWorkoutDate(weight.latest.loggedAt),
     )
     val goal = weight.goalKg ?: return trend
-    return trend + " " + stringResource(R.string.weight_chart_goal_description, formatKg(goal))
+    return trend + " " + stringResource(R.string.weight_chart_goal_description, weightText(goal))
 }
 
 @Composable
@@ -391,15 +403,15 @@ private fun GoalProgress(weight: WeightSummary, goalKg: Float, modifier: Modifie
     val goalText = when (val gap = weightGoalGap(weight.latest.weightKg, goalKg)) {
         is WeightGoalGap.ToLose -> stringResource(
             R.string.weight_goal_gap,
-            formatKg(goalKg),
-            stringResource(R.string.workouts_weight_to_lose, formatKg(gap.kg)),
+            weightText(goalKg),
+            stringResource(R.string.workouts_weight_to_lose, weightText(gap.kg)),
         )
         is WeightGoalGap.ToGain -> stringResource(
             R.string.weight_goal_gap,
-            formatKg(goalKg),
-            stringResource(R.string.workouts_weight_to_gain, formatKg(gap.kg)),
+            weightText(goalKg),
+            stringResource(R.string.workouts_weight_to_gain, weightText(gap.kg)),
         )
-        WeightGoalGap.AtGoal -> stringResource(R.string.weight_goal_reached, formatKg(goalKg))
+        WeightGoalGap.AtGoal -> stringResource(R.string.weight_goal_reached, weightText(goalKg))
     }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -457,7 +469,7 @@ private fun RecentWeights(
         )
         entries.forEach { entry ->
             val date = formatWorkoutDate(entry.loggedAt)
-            val kg = formatKg(entry.weightKg)
+            val kg = weightText(entry.weightKg)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -465,7 +477,7 @@ private fun RecentWeights(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(text = date, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Text(text = stringResource(R.string.weight_kg, kg), style = MaterialTheme.typography.bodyMedium)
+                Text(text = kg, style = MaterialTheme.typography.bodyMedium)
                 // IconButton is 48 dp, big enough to tap. The label says which weigh-in it deletes.
                 IconButton(
                     onClick = { onDeleteWeight(entry) },
@@ -497,7 +509,7 @@ private fun LogWeightDialogView(
                 value = dialog.input,
                 onValueChange = onInput,
                 label = { Text(stringResource(R.string.weight_dialog_label)) },
-                suffix = { Text(stringResource(R.string.weight_dialog_unit)) },
+                suffix = { Text(weightLabel()) },
                 singleLine = true,
                 isError = error != null,
                 // Read out as soon as it appears, so a TalkBack user hears why Save did nothing.
@@ -506,7 +518,7 @@ private fun LogWeightDialogView(
                 } else {
                     {
                         Text(
-                            text = stringResource(error.weightMessage()),
+                            text = error.weightMessage(),
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
@@ -529,11 +541,11 @@ private fun LogWeightDialogView(
     )
 }
 
-@StringRes
-private fun FieldError.weightMessage(): Int = when (this) {
-    FieldError.EMPTY -> R.string.weight_error_empty
-    FieldError.NOT_A_NUMBER -> R.string.error_not_number
-    FieldError.OUT_OF_RANGE -> R.string.error_weight_range
+@Composable
+private fun FieldError.weightMessage(): String = when (this) {
+    FieldError.EMPTY -> stringResource(R.string.weight_error_empty)
+    FieldError.NOT_A_NUMBER -> stringResource(R.string.error_not_number)
+    FieldError.OUT_OF_RANGE -> bodyWeightErrorText()
 }
 
 @Composable
@@ -543,7 +555,7 @@ private fun DeleteWeightDialog(entry: WeightEntry, onConfirm: () -> Unit, onDism
         title = { Text(stringResource(R.string.weight_delete_title)) },
         text = {
             Text(
-                stringResource(R.string.weight_delete_message, formatKg(entry.weightKg), formatWorkoutDate(entry.loggedAt)),
+                stringResource(R.string.weight_delete_message, weightText(entry.weightKg), formatWorkoutDate(entry.loggedAt)),
             )
         },
         confirmButton = {
@@ -559,7 +571,7 @@ private fun DeleteWeightDialog(entry: WeightEntry, onConfirm: () -> Unit, onDism
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun HistoryCard(summary: SessionSummary, modifier: Modifier = Modifier) {
+private fun HistoryCard(summary: SessionSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val session = summary.session
     HistoryRow(
         icon = R.drawable.ic_tab_workouts,
@@ -572,9 +584,11 @@ private fun HistoryCard(summary: SessionSummary, modifier: Modifier = Modifier) 
             R.string.history_stats,
             pluralStringResource(R.plurals.exercise_count, summary.exerciseCount, summary.exerciseCount),
             pluralStringResource(R.plurals.set_count, summary.setCount, summary.setCount),
-            formatKg(summary.totalVolumeKg),
+            weightText(summary.totalVolumeKg),
         ),
         statsTag = "history_stats_${session.id}",
+        onClick = onClick,
+        onClickLabel = stringResource(R.string.history_open_workout),
         modifier = modifier.testTag("history_${session.id}"),
     )
 }
@@ -591,8 +605,9 @@ private fun RunHistoryCard(run: RunSummary, onClick: () -> Unit, modifier: Modif
         title = stringResource(if (run.isWalk) R.string.history_walk else R.string.history_run),
         stats = stringResource(
             R.string.history_run_stats,
-            RunFormat.km(run.distanceM),
-            RunFormat.pace(run.paceSecondsPerKm),
+            distanceNumber(run.distanceM),
+            distanceLabel(),
+            paceText(run.paceSecondsPerKm),
             run.calories,
         ),
         statsTag = "run_stats_${run.id}",
@@ -651,7 +666,7 @@ private fun HistoryRow(
 }
 
 @Composable
-private fun durationText(session: WorkoutSession): String {
+internal fun durationText(session: WorkoutSession): String {
     val minutes = durationMinutes(session) ?: 0L
     if (minutes < 1) return stringResource(R.string.history_duration_short)
     val (hours, rest) = splitHoursMinutes(minutes)

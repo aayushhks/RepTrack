@@ -133,4 +133,72 @@ class RoomPlanRepositoryTest {
 
         assertEquals(setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY), repository.observeCustomPlan().first().schedule.keys)
     }
+
+    @Test
+    fun plannedWeight_isSaved_changed_andCleared() = runTest {
+        repository.setTargetWeight("upper", "Bench press", 60f)
+        repository.setTargetWeight("upper", "Row", 50f)
+        repository.setTargetWeight("upper", "Bench press", 62.5f)
+
+        assertEquals(mapOf("upper" to mapOf("Bench press" to 62.5f, "Row" to 50f)), repository.observeTargetWeights().first())
+
+        repository.setTargetWeight("upper", "Row", null)
+
+        assertEquals(mapOf("upper" to mapOf("Bench press" to 62.5f)), repository.observeTargetWeights().first())
+    }
+
+    @Test
+    fun resetRoutine_dropsItsPlannedWeights_andKeepsOtherRoutines() = runTest {
+        repository.setRoutineExercises("upper", listOf("Bench press"))
+        repository.setTargetWeight("upper", "Bench press", 60f)
+        repository.setTargetWeight("lower", "Squat", 80f)
+
+        repository.resetRoutine("upper")
+
+        assertEquals(mapOf("lower" to mapOf("Squat" to 80f)), repository.observeTargetWeights().first())
+    }
+
+    @Test
+    fun ownPlan_keepsPlannedWeightsOfItsRoutines_untilTheRoutineIsDeleted() = runTest {
+        val (push, legs) = repository.startCustomPlan(
+            listOf(
+                NewRoutine("Push", listOf("Bench press"), mapOf("Bench press" to 60f)),
+                NewRoutine("Legs", listOf("Squat"), mapOf("Squat" to 80f)),
+            ),
+            mapOf(DayOfWeek.MONDAY to 0, DayOfWeek.TUESDAY to 1),
+        )
+        assertEquals(60f, repository.observeTargetWeights().first().getValue(push).getValue("Bench press"))
+
+        repository.deleteRoutine(push, mapOf(DayOfWeek.TUESDAY to legs))
+
+        assertEquals(setOf(legs), repository.observeTargetWeights().first().keys)
+    }
+
+    @Test
+    fun backToTheSuggestedPlan_dropsTheOwnRoutinesWeights() = runTest {
+        repository.startCustomPlan(listOf(NewRoutine("Push", listOf("Bench press"), mapOf("Bench press" to 60f))), mapOf(DayOfWeek.MONDAY to 0))
+        repository.setTargetWeight("upper", "Bench press", 70f)
+
+        repository.clearCustomPlan()
+
+        // The weights of a built-in routine are the user's changes to it, so they stay.
+        assertEquals(setOf("upper"), repository.observeTargetWeights().first().keys)
+    }
+
+    @Test
+    fun startingFromTheSuggestedPlan_copiesTheWeights_andAddsTheNewRoutineLast() = runTest {
+        repository.setTargetWeight("upper", "Bench press", 60f)
+        val suggested = listOf(
+            edu.bu.reptrack.domain.workout.WorkoutTemplate("upper", "Upper body", listOf("Bench press")),
+            edu.bu.reptrack.domain.workout.WorkoutTemplate("lower", "Lower body", listOf("Squat")),
+        )
+
+        val ids = repository.startFromSuggested(suggested, setOf(DayOfWeek.MONDAY, DayOfWeek.THURSDAY), extra = NewRoutine("Arms"))
+
+        assertEquals(3, ids.size)
+        val plan = repository.observeCustomPlan().first()
+        assertEquals(listOf("Upper body", "Lower body", "Arms"), plan.routines.map { it.name })
+        assertEquals(mapOf(DayOfWeek.MONDAY to ids[0], DayOfWeek.THURSDAY to ids[1]), plan.schedule)
+        assertEquals(60f, repository.observeTargetWeights().first().getValue(ids[0]).getValue("Bench press"))
+    }
 }

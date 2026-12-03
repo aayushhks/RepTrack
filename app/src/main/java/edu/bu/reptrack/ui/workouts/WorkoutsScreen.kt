@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,7 +32,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,10 +45,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -56,13 +64,15 @@ import edu.bu.reptrack.domain.profile.StarterPlan
 import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.profile.UserProfile
 import edu.bu.reptrack.domain.profile.WeightGoalGap
-import edu.bu.reptrack.domain.profile.formatKg
 import edu.bu.reptrack.domain.profile.weightGoalGap
+import edu.bu.reptrack.ui.units.weightNumber
+import edu.bu.reptrack.ui.units.weightText
 import edu.bu.reptrack.domain.workout.DayActivity
 import edu.bu.reptrack.domain.workout.DayKind
 import edu.bu.reptrack.domain.workout.PlanDay
 import edu.bu.reptrack.domain.workout.PlanDayStatus
 import edu.bu.reptrack.domain.workout.StarterRoutines
+import edu.bu.reptrack.domain.workout.SuggestedRoutine
 import edu.bu.reptrack.domain.workout.WeekActivity
 import edu.bu.reptrack.domain.workout.WorkoutTemplate
 import edu.bu.reptrack.ui.components.GoalRing
@@ -71,6 +81,8 @@ import edu.bu.reptrack.ui.components.Overline
 import edu.bu.reptrack.ui.components.VoltCard
 import edu.bu.reptrack.ui.components.labelRes
 import edu.bu.reptrack.ui.components.readableWidth
+import edu.bu.reptrack.ui.navigation.Routes
+import edu.bu.reptrack.ui.plan.RoutineNameDialog
 import edu.bu.reptrack.ui.theme.RepTrackTheme
 import edu.bu.reptrack.ui.theme.statStyle
 import java.time.LocalDate
@@ -99,6 +111,9 @@ fun WorkoutsRoute(
         onSetUpPlan = onSetUpPlan,
         onOpenPlan = { onOpenPlan(state.place) },
         onOpenRoutine = onOpenRoutine,
+        onCreateRoutine = viewModel::createRoutine,
+        onAddSuggested = viewModel::addSuggested,
+        onCreatedRoutineOpened = viewModel::onCreatedRoutineOpened,
         modifier = modifier,
     )
 }
@@ -120,7 +135,45 @@ fun WorkoutsScreen(
     onOpenPlan: () -> Unit = {},
     /** Opens a routine to see and edit its exercises. */
     onOpenRoutine: (routineId: String) -> Unit = {},
+    /** Makes an empty routine with this name on the user's own plan. */
+    onCreateRoutine: (name: String) -> Unit = {},
+    /** Adds one of the suggested routines, by id, to the user's own plan. */
+    onAddSuggested: (id: String) -> Unit = {},
+    /** The new routine was opened, so its id can be forgotten. */
+    onCreatedRoutineOpened: () -> Unit = {},
 ) {
+    var showNewRoutine by rememberSaveable { mutableStateOf(false) }
+    var showSuggested by rememberSaveable { mutableStateOf(false) }
+
+    // A routine the user just made opens right away, so its exercises can be added.
+    LaunchedEffect(state.createdRoutineId) {
+        state.createdRoutineId?.let { id ->
+            onOpenRoutine(id)
+            onCreatedRoutineOpened()
+        }
+    }
+    if (showNewRoutine) {
+        RoutineNameDialog(
+            title = stringResource(R.string.plan_new_routine),
+            initial = "",
+            confirmLabel = stringResource(R.string.plan_create),
+            onConfirm = { name ->
+                showNewRoutine = false
+                onCreateRoutine(name)
+            },
+            onDismiss = { showNewRoutine = false },
+        )
+    }
+    if (showSuggested) {
+        SuggestedRoutinesDialog(
+            routines = state.suggestedRoutines,
+            onPick = { id ->
+                showSuggested = false
+                onAddSuggested(id)
+            },
+            onDismiss = { showSuggested = false },
+        )
+    }
     if (state.isLoading) {
         Box(
             modifier = modifier
@@ -154,8 +207,8 @@ fun WorkoutsScreen(
             }
         }
 
-        // The user's own plan is the same at the gym and at home, so there is nothing to switch.
-        if (!state.isCustomPlan) SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        // The user's own plan is the same at the gym and at home, so there is nothing to switch. Without a plan there is nothing to switch either.
+        if (!state.isCustomPlan && profile != null) SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
             TrainingPlace.entries.forEachIndexed { index, place ->
                 SegmentedButton(
                     selected = state.place == place,
@@ -195,16 +248,106 @@ fun WorkoutsScreen(
                 }
             }
         } else {
-            WeekPlanCard(week = state.weekPlan, onOpen = onOpenPlan)
-            SectionLabel(R.string.workouts_routines_label)
-            state.routines.forEach { routine ->
-                RoutineRow(routine = routine, onStart = { onStartWorkout(routine.id) }, onOpen = { onOpenRoutine(routine.id) })
+            // With no plan there are no workouts to suggest: only what the user makes themselves shows.
+            if (state.weekPlan.isNotEmpty()) WeekPlanCard(week = state.weekPlan, onOpen = onOpenPlan)
+            if (state.routines.isNotEmpty()) {
+                SectionLabel(R.string.workouts_routines_label)
+                state.routines.forEach { routine ->
+                    RoutineRow(routine = routine, onStart = { onStartWorkout(routine.id) }, onOpen = { onOpenRoutine(routine.id) })
+                }
+            }
+        }
+
+        SectionLabel(R.string.workouts_build_label)
+        if (state.saveFailed) {
+            Text(
+                text = stringResource(R.string.plan_save_failed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("workouts_save_failed"),
+            )
+        }
+        // Making your own workout is the main way to build a plan, so it is the big button here.
+        Button(
+            onClick = { showNewRoutine = true },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .testTag("new_routine"),
+        ) {
+            Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.workouts_new_routine_title), style = MaterialTheme.typography.titleMedium)
+        }
+        ListRow(
+            icon = R.drawable.ic_play,
+            iconTint = MaterialTheme.colorScheme.primary,
+            iconContainer = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = stringResource(R.string.workouts_free_title),
+            subtitle = stringResource(R.string.workouts_free_message),
+            startLabel = stringResource(R.string.workouts_free_title),
+            startTag = "start_free",
+            onStart = { onStartWorkout(Routes.FREE_WORKOUT) },
+        )
+        if (state.suggestedRoutines.isNotEmpty()) {
+            TextButton(
+                onClick = { showSuggested = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("suggested_routines"),
+            ) {
+                Text(stringResource(R.string.workouts_suggested_title))
             }
         }
 
         SectionLabel(R.string.workouts_cardio_label)
         RunRow(onStart = onStartRun)
     }
+}
+
+/** Extra routines to pick from. Picking one adds it to the user's plan and opens it. */
+@Composable
+private fun SuggestedRoutinesDialog(routines: List<SuggestedRoutine>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.workouts_suggested_title)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.workouts_suggested_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                routines.forEach { routine ->
+                    VoltCard(
+                        contentPadding = 12.dp,
+                        modifier = Modifier
+                            .clip(MaterialTheme.shapes.medium)
+                            .clickable(role = Role.Button, onClick = { onPick(routine.id) })
+                            .heightIn(min = 56.dp)
+                            .testTag("suggested_${routine.id}"),
+                    ) {
+                        Text(routine.name, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = routine.exercises.joinToString(", "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.session_cancel)) }
+        },
+    )
 }
 
 @Composable
@@ -279,8 +422,8 @@ private fun GoalCard(profile: UserProfile, goalProgress: Float?, week: List<DayA
                 Text(
                     text = stringResource(
                         R.string.workouts_weight_from_to,
-                        formatKg(profile.weightKg),
-                        formatKg(profile.goalWeightKg),
+                        weightNumber(profile.weightKg),
+                        weightText(profile.goalWeightKg),
                     ),
                     style = statStyle(30.sp),
                 )
@@ -299,8 +442,8 @@ private fun GoalCard(profile: UserProfile, goalProgress: Float?, week: List<DayA
 @Composable
 private fun weightGapText(profile: UserProfile): String =
     when (val gap = weightGoalGap(profile.weightKg, profile.goalWeightKg)) {
-        is WeightGoalGap.ToLose -> stringResource(R.string.workouts_weight_to_lose, formatKg(gap.kg))
-        is WeightGoalGap.ToGain -> stringResource(R.string.workouts_weight_to_gain, formatKg(gap.kg))
+        is WeightGoalGap.ToLose -> stringResource(R.string.workouts_weight_to_lose, weightText(gap.kg))
+        is WeightGoalGap.ToGain -> stringResource(R.string.workouts_weight_to_gain, weightText(gap.kg))
         WeightGoalGap.AtGoal -> stringResource(R.string.workouts_weight_at_goal)
     }
 

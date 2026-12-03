@@ -485,7 +485,7 @@ private fun PlanDialog(
 
 /** Asks for a routine name. Save stays off until there is one. */
 @Composable
-private fun RoutineNameDialog(
+internal fun RoutineNameDialog(
     title: String,
     initial: String,
     confirmLabel: String,

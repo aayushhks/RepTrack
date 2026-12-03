@@ -29,23 +29,26 @@ object ProfileValidator {
         return out.toString().take(6)
     }
 
-    /** Builds a profile when every field is valid, otherwise returns null. */
+    /** Builds a profile when every field is valid, otherwise returns null. A gender has to be picked. */
     fun toProfile(
         height: String,
         weight: String,
         goalWeight: String,
         goal: FitnessGoal,
         place: TrainingPlace,
+        gender: Gender?,
     ): UserProfile? {
         if (check(height, HEIGHT_CM_RANGE) != null) return null
         if (check(weight, WEIGHT_KG_RANGE) != null) return null
         if (check(goalWeight, WEIGHT_KG_RANGE) != null) return null
+        if (gender == null) return null
         return UserProfile(
             heightCm = height.trim().toFloat(),
             weightKg = weight.trim().toFloat(),
             goalWeightKg = goalWeight.trim().toFloat(),
             goal = goal,
             place = place,
+            gender = gender,
         )
     }
 }

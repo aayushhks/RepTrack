@@ -48,8 +48,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.bu.reptrack.R
 import edu.bu.reptrack.domain.profile.FieldError
 import edu.bu.reptrack.domain.profile.FitnessGoal
+import edu.bu.reptrack.domain.profile.Gender
 import edu.bu.reptrack.domain.profile.StarterPlan
 import edu.bu.reptrack.domain.profile.TrainingPlace
+import edu.bu.reptrack.domain.units.HeightUnit
+import edu.bu.reptrack.ui.units.bodyWeightErrorText
+import edu.bu.reptrack.ui.units.heightErrorText
 import edu.bu.reptrack.ui.components.labelRes
 import edu.bu.reptrack.ui.theme.RepTrackTheme
 import edu.bu.reptrack.ui.components.readableWidth
@@ -71,10 +75,13 @@ fun GoalSetupRoute(
     GoalSetupScreen(
         state = state,
         onHeightChange = viewModel::onHeightChange,
+        onHeightFeetChange = viewModel::onHeightFeetChange,
+        onHeightInchesChange = viewModel::onHeightInchesChange,
         onWeightChange = viewModel::onWeightChange,
         onGoalWeightChange = viewModel::onGoalWeightChange,
         onGoalSelected = viewModel::onGoalSelected,
         onPlaceSelected = viewModel::onPlaceSelected,
+        onGenderSelected = viewModel::onGenderSelected,
         onStart = viewModel::save,
         onSkip = viewModel::skip,
         modifier = modifier,
@@ -87,10 +94,13 @@ fun GoalSetupRoute(
 fun GoalSetupScreen(
     state: GoalSetupUiState,
     onHeightChange: (String) -> Unit,
+    onHeightFeetChange: (String) -> Unit,
+    onHeightInchesChange: (String) -> Unit,
     onWeightChange: (String) -> Unit,
     onGoalWeightChange: (String) -> Unit,
     onGoalSelected: (FitnessGoal) -> Unit,
     onPlaceSelected: (TrainingPlace) -> Unit,
+    onGenderSelected: (Gender) -> Unit,
     onStart: () -> Unit,
     onSkip: () -> Unit,
     modifier: Modifier = Modifier,
@@ -120,26 +130,79 @@ fun GoalSetupScreen(
             )
         }
 
-        NumberField(
-            value = state.height,
-            onValueChange = onHeightChange,
-            label = R.string.setup_height,
-            unit = R.string.unit_cm,
-            error = state.heightError,
-            rangeError = R.string.error_height_range,
-            tag = "field_height",
-            imeAction = ImeAction.Next,
-            onImeAction = { focusManager.moveFocus(FocusDirection.Down) },
-        )
+        SectionLabel(R.string.setup_gender_label)
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            Gender.entries.forEachIndexed { index, gender ->
+                SegmentedButton(
+                    selected = state.gender == gender,
+                    onClick = { onGenderSelected(gender) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = Gender.entries.size),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("gender_${gender.name.lowercase()}"),
+                ) {
+                    Text(stringResource(gender.labelRes()))
+                }
+            }
+        }
+        if (state.gender == null) {
+            Text(
+                text = stringResource(R.string.setup_gender_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("gender_note"),
+            )
+        }
+
+        if (state.units.height == HeightUnit.CM) {
+            NumberField(
+                value = state.height,
+                onValueChange = onHeightChange,
+                label = R.string.setup_height,
+                unit = stringResource(R.string.unit_cm),
+                error = state.heightError,
+                rangeError = heightErrorText(state.units.height),
+                tag = "field_height",
+                imeAction = ImeAction.Next,
+                onImeAction = { focusManager.moveFocus(FocusDirection.Down) },
+            )
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                NumberField(
+                    value = state.heightFeet,
+                    onValueChange = onHeightFeetChange,
+                    label = R.string.setup_height_feet,
+                    unit = stringResource(R.string.unit_ft),
+                    error = state.heightFeetError,
+                    rangeError = heightErrorText(state.units.height),
+                    tag = "field_height_feet",
+                    imeAction = ImeAction.Next,
+                    onImeAction = { focusManager.moveFocus(FocusDirection.Right) },
+                    modifier = Modifier.weight(1f),
+                )
+                NumberField(
+                    value = state.heightInches,
+                    onValueChange = onHeightInchesChange,
+                    label = R.string.setup_height_inches,
+                    unit = stringResource(R.string.unit_in),
+                    error = state.heightInchesError,
+                    rangeError = stringResource(R.string.error_inches_range),
+                    tag = "field_height_inches",
+                    imeAction = ImeAction.Next,
+                    onImeAction = { focusManager.moveFocus(FocusDirection.Down) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             NumberField(
                 value = state.weight,
                 onValueChange = onWeightChange,
                 label = R.string.setup_weight,
-                unit = R.string.unit_kg,
+                unit = state.units.weight.label,
                 error = state.weightError,
-                rangeError = R.string.error_weight_range,
+                rangeError = bodyWeightErrorText(state.units.weight),
                 tag = "field_weight",
                 imeAction = ImeAction.Next,
                 onImeAction = { focusManager.moveFocus(FocusDirection.Right) },
@@ -149,9 +212,9 @@ fun GoalSetupScreen(
                 value = state.goalWeight,
                 onValueChange = onGoalWeightChange,
                 label = R.string.setup_goal_weight,
-                unit = R.string.unit_kg,
+                unit = state.units.weight.label,
                 error = state.goalWeightError,
-                rangeError = R.string.error_weight_range,
+                rangeError = bodyWeightErrorText(state.units.weight),
                 tag = "field_goal_weight",
                 imeAction = ImeAction.Done,
                 onImeAction = { focusManager.clearFocus() },
@@ -217,10 +280,10 @@ fun GoalSetupScreen(
 private fun NumberField(
     value: String,
     onValueChange: (String) -> Unit,
-    @StringRes label: Int,
-    @StringRes unit: Int,
+    label: Int,
+    unit: String,
     error: FieldError?,
-    @StringRes rangeError: Int,
+    rangeError: String,
     tag: String,
     imeAction: ImeAction,
     onImeAction: () -> Unit,
@@ -228,14 +291,14 @@ private fun NumberField(
 ) {
     val errorText = when (error) {
         FieldError.NOT_A_NUMBER -> stringResource(R.string.error_not_number)
-        FieldError.OUT_OF_RANGE -> stringResource(rangeError)
+        FieldError.OUT_OF_RANGE -> rangeError
         FieldError.EMPTY, null -> null
     }
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(stringResource(label)) },
-        suffix = { Text(stringResource(unit)) },
+        suffix = { Text(unit) },
         isError = errorText != null,
         supportingText = if (errorText != null) {
             { Text(errorText) }
@@ -301,10 +364,13 @@ private fun GoalSetupScreenPreview() {
         GoalSetupScreen(
             state = GoalSetupUiState(height = "178", weight = "82", goalWeight = "76", canSave = true),
             onHeightChange = {},
+            onHeightFeetChange = {},
+            onHeightInchesChange = {},
             onWeightChange = {},
             onGoalWeightChange = {},
             onGoalSelected = {},
             onPlaceSelected = {},
+            onGenderSelected = {},
             onStart = {},
             onSkip = {},
         )

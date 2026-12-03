@@ -3,8 +3,19 @@ package edu.bu.reptrack.di
 import android.content.Context
 import androidx.room.Room
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 import edu.bu.reptrack.data.auth.AuthRepository
 import edu.bu.reptrack.data.auth.FirebaseAuthRepository
+import edu.bu.reptrack.data.backup.BackupRepository
+import edu.bu.reptrack.data.backup.BackupScheduler
+import edu.bu.reptrack.data.backup.BackupTrigger
+import edu.bu.reptrack.data.backup.DataStoreBackupOwner
+import edu.bu.reptrack.data.backup.DataStoreBackupStamp
+import edu.bu.reptrack.data.backup.DefaultBackupRepository
+import edu.bu.reptrack.data.backup.FirestoreCloudBackupStore
+import edu.bu.reptrack.data.backup.RoomLocalBackupStore
+import edu.bu.reptrack.data.backup.WorkManagerBackupScheduler
+import edu.bu.reptrack.data.backup.backupDataStore
 import edu.bu.reptrack.data.db.RepTrackDatabase
 import edu.bu.reptrack.data.demo.CachedDemoRepository
 import edu.bu.reptrack.data.demo.DemoRepository
@@ -36,6 +47,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Manual dependency injection: one place that creates the app's repositories.
@@ -84,6 +96,32 @@ class AppContainer(context: Context) {
     )
 
     val runServiceController: RunServiceController = AndroidRunServiceController(appContext)
+
+    private val backupStamp = DataStoreBackupStamp(appContext.backupDataStore)
+
+    private val localBackupStore = RoomLocalBackupStore(database.backupDao(), profileRepository, planRepository)
+
+    /** Backs up workouts, runs, weigh-ins and the profile to Cloud Firestore, and restores them. */
+    val backupRepository: BackupRepository = DefaultBackupRepository(
+        auth = authRepository,
+        local = localBackupStore,
+        cloud = FirestoreCloudBackupStore(FirebaseFirestore.getInstance()),
+        stamp = backupStamp,
+        owner = DataStoreBackupOwner(appContext.backupDataStore),
+    )
+
+    private val backupScheduler: BackupScheduler = WorkManagerBackupScheduler(appContext)
+
+    /** Starts watching for changes to back up. Called once, when the app starts. */
+    fun startBackupTrigger() {
+        val trigger = BackupTrigger(
+            currentUser = authRepository.currentUser,
+            changes = localBackupStore.changes(),
+            lastBackupAt = backupStamp::lastBackup,
+            scheduler = backupScheduler,
+        )
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { trigger.run() }
+    }
 
     /** Draws a run as a story picture, with a map from OpenFreeMap behind the route. */
     val storyImageMaker: StoryImageMaker = AndroidStoryImageMaker(appContext)

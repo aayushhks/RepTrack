@@ -12,10 +12,12 @@ import edu.bu.reptrack.data.run.RunRepository
 import edu.bu.reptrack.domain.run.DayPart
 import edu.bu.reptrack.domain.run.RunDetail
 import edu.bu.reptrack.domain.run.RunSummary
+import edu.bu.reptrack.domain.units.UnitPrefs
 import edu.bu.reptrack.ui.navigation.Routes
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -67,6 +70,8 @@ class RunStoryViewModel(
     private val maker: StoryImageMaker,
     private val savedState: SavedStateHandle,
     private val zone: ZoneId = ZoneId.systemDefault(),
+    /** The units the story card is drawn in. A change redraws the card. */
+    units: Flow<UnitPrefs> = flowOf(UnitPrefs()),
 ) : ViewModel() {
 
     /** From the navigation route, run_story/{runId}. */
@@ -113,8 +118,9 @@ class RunStoryViewModel(
                 loaded.filterIsInstance<Loaded.Ready>().map { it.detail }.distinctUntilChanged(),
                 picked,
                 drawAttempt,
-            ) { detail, options, _ ->
-                StoryRequest(detail, DayPart.of(detail.summary.startedAt, zone), options.allowedFor(detail))
+                units.distinctUntilChanged(),
+            ) { detail, options, _, unitPrefs ->
+                StoryRequest(detail, DayPart.of(detail.summary.startedAt, zone), options.allowedFor(detail), unitPrefs)
             }.collectLatest { request -> draw(request) }
         }
     }
@@ -189,6 +195,7 @@ class RunStoryViewModel(
                     runs = container.runRepository,
                     maker = container.storyImageMaker,
                     savedState = createSavedStateHandle(),
+                    units = container.profileRepository.units,
                 )
             }
         }

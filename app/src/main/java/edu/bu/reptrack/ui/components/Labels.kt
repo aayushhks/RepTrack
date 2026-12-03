@@ -3,6 +3,7 @@ package edu.bu.reptrack.ui.components
 import androidx.annotation.StringRes
 import edu.bu.reptrack.R
 import edu.bu.reptrack.domain.profile.FitnessGoal
+import edu.bu.reptrack.domain.profile.Gender
 import edu.bu.reptrack.domain.profile.PlanType
 import edu.bu.reptrack.domain.profile.TrainingPlace
 
@@ -19,6 +20,12 @@ fun FitnessGoal.labelRes(): Int = when (this) {
 fun TrainingPlace.labelRes(): Int = when (this) {
     TrainingPlace.GYM -> R.string.place_gym
     TrainingPlace.HOME -> R.string.place_home
+}
+
+@StringRes
+fun Gender.labelRes(): Int = when (this) {
+    Gender.FEMALE -> R.string.gender_female
+    Gender.MALE -> R.string.gender_male
 }
 
 @StringRes

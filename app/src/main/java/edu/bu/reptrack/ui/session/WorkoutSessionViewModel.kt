@@ -10,7 +10,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import edu.bu.reptrack.RepTrackApplication
 import edu.bu.reptrack.data.plan.PlanRepository
 import edu.bu.reptrack.data.workout.WorkoutRepository
-import edu.bu.reptrack.domain.profile.formatKg
+import edu.bu.reptrack.domain.units.UnitPrefs
+import edu.bu.reptrack.domain.units.Units
+import edu.bu.reptrack.domain.units.WeightUnit
 import edu.bu.reptrack.domain.workout.LoggedSet
 import edu.bu.reptrack.domain.workout.Rest
 import edu.bu.reptrack.domain.workout.SetInput
@@ -22,6 +24,7 @@ import edu.bu.reptrack.domain.workout.totalVolumeKg
 import edu.bu.reptrack.ui.navigation.Routes
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
@@ -29,6 +32,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -62,7 +66,7 @@ data class EditSetUi(
 )
 
 /**
- * The rest countdown after a set. The end time is a clock time, not a number of seconds left,
+ * The rest countdown. The end time is a clock time, not a number of seconds left,
  * so the countdown stays right after rotation, the app going to the background, or being killed.
  */
 data class RestTimerUi(val endsAt: Long, val totalMs: Long)
@@ -94,11 +98,20 @@ class WorkoutSessionViewModel(
     private val repository: WorkoutRepository,
     private val savedState: SavedStateHandle,
     plan: PlanRepository,
+    /** The units the user picked: typed weights are read in them and shown back in them. */
+    units: Flow<UnitPrefs> = flowOf(UnitPrefs()),
     private val now: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
+    private val weightUnit: StateFlow<WeightUnit> = units.map { it.weight }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, WeightUnit.KG)
+
     private val routineId: String = savedState.get<String>(Routes.ARG_ROUTINE_ID).orEmpty()
     private val builtIn = StarterRoutines.find(routineId)
+
+    /** Exercises the user added during the workout. In [SavedStateHandle], so they come back after the app is killed. */
+    private val addedExercises = savedState.getStateFlow<ArrayList<String>>(KEY_ADDED, arrayListOf())
+
 
     /** The routine with the user's changes from the routine screen, or one of the user's own. */
     private val routine: StateFlow<WorkoutTemplate?> = combine(
@@ -143,13 +156,35 @@ class WorkoutSessionViewModel(
     private val restTotalMs = savedState.getStateFlow(KEY_REST_TOTAL_MS, Rest.DEFAULT_MS)
     private val rest = combine(restEndsAt, restTotalMs) { endsAt, total -> endsAt?.let { RestTimerUi(it, total) } }
 
-    val uiState: StateFlow<WorkoutSessionUiState> = combine(sets, local, rest, routine) { sets, local, rest, routine ->
-        buildState(sets, local, routine).copy(rest = rest)
+    /** The weight the user planned for each exercise of this routine. The weight box starts with it. */
+    private val targets: StateFlow<Map<String, Float>> = plan.observeTargetWeights()
+        .map { it[routineId].orEmpty() }
+        .catch { emit(emptyMap()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    val uiState: StateFlow<WorkoutSessionUiState> = combine(
+        combine(sets, local, rest, routine) { sets, local, rest, routine -> Quad(sets, local, rest, routine) },
+        targets,
+        addedExercises,
+    ) { (sets, local, rest, routine), targets, added ->
+        buildState(sets, local, routine, targets, added).copy(rest = rest)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
-        initialValue = buildState(emptyList(), LocalState(), routine.value),
+        initialValue = buildState(emptyList(), LocalState(), routine.value, emptyMap(), addedExercises.value),
     )
+
+    private data class Quad(val sets: List<LoggedSet>, val local: LocalState, val rest: RestTimerUi?, val routine: WorkoutTemplate?)
+
+    /** Adds an exercise to this workout, after the ones already there. Does nothing if it is already in it. */
+    fun addExercise(name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        val shown = uiState.value.exercises.map { it.name }
+        if (shown.any { it.equals(clean, ignoreCase = true) }) return
+        savedState[KEY_ADDED] = ArrayList(addedExercises.value + clean)
+    }
+
 
     // ---- Typing in an exercise card ----
 
@@ -163,11 +198,11 @@ class WorkoutSessionViewModel(
 
     /** Logs a set. The typed values stay in the boxes, since the next set is often the same. */
     fun addSet(exercise: String) {
-        val draft = local.value.drafts[exercise] ?: Draft()
-        val parsed = SetInput.parse(draft.weight, draft.reps)
+        val draft = local.value.drafts[exercise] ?: defaultDraft(exercise)
+        val parsed = SetInput.parse(draft.weight, draft.reps, weightUnit.value)
         if (parsed == null) {
             updateDraft(exercise) {
-                it.copy(weightError = SetInput.isWeightBad(it.weight), repsError = SetInput.isRepsBad(it.reps))
+                it.copy(weightError = SetInput.isWeightBad(it.weight, weightUnit.value), repsError = SetInput.isRepsBad(it.reps))
             }
             return
         }
@@ -175,7 +210,6 @@ class WorkoutSessionViewModel(
         write(SessionError.SET_NOT_SAVED) {
             val id = ensureSession()
             repository.addSet(id, exercise, parsed.weightKg, parsed.reps)
-            startRest()
         }
     }
 
@@ -183,7 +217,13 @@ class WorkoutSessionViewModel(
 
     fun onEditSet(set: LoggedSet) {
         local.update {
-            it.copy(editing = EditSetUi(set, weightInput = formatKg(set.weightKg), repsInput = set.reps.toString()))
+            it.copy(
+                editing = EditSetUi(
+                    set,
+                    weightInput = Units.weightNumber(set.weightKg, weightUnit.value),
+                    repsInput = set.reps.toString(),
+                ),
+            )
         }
     }
 
@@ -197,11 +237,11 @@ class WorkoutSessionViewModel(
 
     fun saveEdit() {
         val editing = local.value.editing ?: return
-        val parsed = SetInput.parse(editing.weightInput, editing.repsInput)
+        val parsed = SetInput.parse(editing.weightInput, editing.repsInput, weightUnit.value)
         if (parsed == null) {
             updateEditing {
                 it.copy(
-                    weightError = SetInput.isWeightBad(it.weightInput),
+                    weightError = SetInput.isWeightBad(it.weightInput, weightUnit.value),
                     repsError = SetInput.isRepsBad(it.repsInput),
                 )
             }
@@ -243,9 +283,11 @@ class WorkoutSessionViewModel(
         savedState[KEY_REST_ENDS_AT] = null
     }
 
-    private fun startRest() {
-        savedState[KEY_REST_TOTAL_MS] = Rest.DEFAULT_MS
-        savedState[KEY_REST_ENDS_AT] = now() + Rest.DEFAULT_MS
+    /** Starts the rest timer for [seconds]. Only when the user asks: logging a set does not start it. */
+    fun startRest(seconds: Int) {
+        val totalMs = seconds.coerceIn(Rest.MIN_SECONDS, Rest.MAX_SECONDS) * 1000L
+        savedState[KEY_REST_TOTAL_MS] = totalMs
+        savedState[KEY_REST_ENDS_AT] = now() + totalMs
     }
 
     // ---- Finishing and leaving ----
@@ -301,25 +343,37 @@ class WorkoutSessionViewModel(
     // ---- Helpers ----
 
     private suspend fun ensureSession(): Long = sessionLock.withLock {
-        sessionId.value ?: repository.startSession(routineId.ifEmpty { null }, routineName.ifEmpty { FALLBACK_NAME })
+        // A free workout belongs to no routine, so it does not move the plan's "up next".
+        val owner = routineId.takeUnless { it.isEmpty() || it == Routes.FREE_WORKOUT }
+        sessionId.value ?: repository.startSession(owner, routineName.ifEmpty { FALLBACK_NAME })
             .also { savedState[KEY_SESSION_ID] = it }
     }
 
     private fun updateDraft(exercise: String, change: (Draft) -> Draft) {
         local.update { state ->
-            val current = state.drafts[exercise] ?: Draft()
+            val current = state.drafts[exercise] ?: defaultDraft(exercise)
             state.copy(drafts = state.drafts + (exercise to change(current)))
         }
     }
+
+    /** What the boxes hold before the user types: the planned weight, if there is one. */
+    private fun defaultDraft(exercise: String, planned: Map<String, Float> = targets.value) =
+        Draft(weight = planned[exercise]?.let { Units.weightNumber(it, weightUnit.value) }.orEmpty())
 
     private fun updateEditing(change: (EditSetUi) -> EditSetUi) {
         local.update { state -> state.copy(editing = state.editing?.let(change)) }
     }
 
-    private fun buildState(sets: List<LoggedSet>, local: LocalState, routine: WorkoutTemplate?): WorkoutSessionUiState {
-        val names = exercisesToShow(routine?.exercises.orEmpty(), sets)
+    private fun buildState(
+        sets: List<LoggedSet>,
+        local: LocalState,
+        routine: WorkoutTemplate?,
+        planned: Map<String, Float>,
+        added: List<String>,
+    ): WorkoutSessionUiState {
+        val names = exercisesToShow((routine?.exercises.orEmpty() + added).distinctBy { it.lowercase() }, sets)
         val exercises = names.map { name ->
-            val draft = local.drafts[name] ?: Draft()
+            val draft = local.drafts[name] ?: defaultDraft(name, planned)
             ExerciseUi(
                 name = name,
                 sets = sets.filter { it.exerciseName == name },
@@ -343,6 +397,7 @@ class WorkoutSessionViewModel(
 
     companion object {
         private const val KEY_SESSION_ID = "session_id"
+        private const val KEY_ADDED = "added_exercises"
         private const val KEY_REST_ENDS_AT = "rest_ends_at"
         private const val KEY_REST_TOTAL_MS = "rest_total_ms"
 
@@ -352,7 +407,12 @@ class WorkoutSessionViewModel(
         val Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as RepTrackApplication
-                WorkoutSessionViewModel(app.container.workoutRepository, createSavedStateHandle(), app.container.planRepository)
+                WorkoutSessionViewModel(
+                    app.container.workoutRepository,
+                    createSavedStateHandle(),
+                    app.container.planRepository,
+                    units = app.container.profileRepository.units,
+                )
             }
         }
     }

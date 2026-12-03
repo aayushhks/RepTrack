@@ -59,6 +59,8 @@ import edu.bu.reptrack.ui.components.ErrorCard
 import edu.bu.reptrack.ui.components.readableWidth
 import edu.bu.reptrack.ui.run.runName
 import edu.bu.reptrack.ui.theme.RepTrackTheme
+import edu.bu.reptrack.ui.units.distanceLabel
+import edu.bu.reptrack.ui.units.distanceNumber
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -172,7 +174,8 @@ fun RunStoryScreen(
                     val description = stringResource(
                         R.string.story_preview_description,
                         runName(state.dayPart, run.isWalk),
-                        RunFormat.km(run.distanceM),
+                        distanceNumber(run.distanceM),
+                        distanceLabel(),
                     )
                     preview(path, description, Modifier.fillMaxSize())
                 }

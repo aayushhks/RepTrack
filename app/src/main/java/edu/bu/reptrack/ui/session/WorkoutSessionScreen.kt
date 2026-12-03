@@ -66,7 +66,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.bu.reptrack.R
-import edu.bu.reptrack.domain.profile.formatKg
+import edu.bu.reptrack.ui.units.liftWeightErrorText
+import edu.bu.reptrack.ui.units.weightLabel
+import edu.bu.reptrack.ui.units.weightNumber
+import edu.bu.reptrack.ui.units.weightText
 import edu.bu.reptrack.domain.workout.LoggedSet
 import edu.bu.reptrack.domain.workout.Rest
 import edu.bu.reptrack.ui.components.ErrorCard
@@ -87,9 +90,21 @@ fun WorkoutSessionRoute(
     modifier: Modifier = Modifier,
     /** Opens how to do an exercise, by its name, on top of the workout. */
     onHowTo: (exercise: String) -> Unit = {},
+    /** Opens the exercise picker on top of the workout, to add an exercise. */
+    onAddExercise: () -> Unit = {},
+    /** The exercise picker's pick, handed over by the navigation entry. It is added once, then [onPickedHandled] clears it. */
+    pickedExercise: String? = null,
+    onPickedHandled: () -> Unit = {},
     viewModel: WorkoutSessionViewModel = viewModel(factory = WorkoutSessionViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(pickedExercise) {
+        if (pickedExercise != null) {
+            viewModel.addExercise(pickedExercise)
+            onPickedHandled()
+        }
+    }
 
     BackHandler(enabled = state.outcome == null) { viewModel.requestLeave() }
 
@@ -111,8 +126,10 @@ fun WorkoutSessionRoute(
         onFinish = viewModel::finish,
         onAdjustRest = viewModel::adjustRest,
         onSkipRest = viewModel::skipRest,
+        onStartRest = viewModel::startRest,
         onDismissError = viewModel::dismissError,
         onHowTo = onHowTo,
+        onAddExercise = onAddExercise,
         modifier = modifier,
     )
 
@@ -145,9 +162,12 @@ fun WorkoutSessionScreen(
     onFinish: () -> Unit,
     onAdjustRest: (seconds: Int) -> Unit,
     onSkipRest: () -> Unit,
+    onStartRest: (seconds: Int) -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
     onHowTo: (exercise: String) -> Unit = {},
+    /** Opens the exercise picker to add an exercise to this workout. */
+    onAddExercise: () -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -195,6 +215,25 @@ fun WorkoutSessionScreen(
                     onHowTo = { onHowTo(exercise.name) },
                 )
             }
+            if (state.exercises.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.session_no_exercises),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("session_no_exercises"),
+                )
+            }
+            OutlinedButton(
+                onClick = onAddExercise,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .testTag("add_exercise_button"),
+            ) {
+                Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.session_add_exercise))
+            }
         }
 
         // Fixed bottom panel, so the rest timer and Finish are always one tap away.
@@ -217,7 +256,7 @@ fun WorkoutSessionScreen(
                 }
                 state.rest?.let { rest ->
                     RestTimer(rest = rest, onAdjust = onAdjustRest, onSkip = onSkipRest)
-                }
+                } ?: RestStarter(onStart = onStartRest)
                 Text(
                     text = if (state.setCount == 0) {
                         stringResource(R.string.session_no_sets)
@@ -225,7 +264,7 @@ fun WorkoutSessionScreen(
                         stringResource(
                             R.string.session_totals,
                             pluralStringResource(R.plurals.set_count, state.setCount, state.setCount),
-                            formatKg(state.totalVolumeKg),
+                            weightText(state.totalVolumeKg),
                         )
                     },
                     style = MaterialTheme.typography.bodyMedium,
@@ -328,7 +367,7 @@ private fun ExerciseCard(
                 value = exercise.weightInput,
                 onValueChange = onWeightChange,
                 label = { Text(stringResource(R.string.session_weight)) },
-                suffix = { Text(stringResource(R.string.unit_kg)) },
+                suffix = { Text(weightLabel()) },
                 isError = exercise.weightError,
                 singleLine = true,
                 textStyle = statStyle(24.sp),
@@ -355,9 +394,7 @@ private fun ExerciseCard(
 
         if (exercise.weightError || exercise.repsError) {
             Text(
-                text = stringResource(
-                    if (exercise.repsError) R.string.error_reps_range else R.string.error_set_weight_range,
-                ),
+                text = if (exercise.repsError) stringResource(R.string.error_reps_range) else liftWeightErrorText(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -425,7 +462,7 @@ private fun setValueText(set: LoggedSet): String =
     if (set.weightKg == 0f) {
         stringResource(R.string.session_set_bodyweight, set.reps)
     } else {
-        stringResource(R.string.session_set_value, formatKg(set.weightKg), set.reps)
+        stringResource(R.string.session_set_value, weightNumber(set.weightKg) + " " + weightLabel(), set.reps)
     }
 
 @Composable
@@ -448,10 +485,10 @@ private fun EditSetDialog(
                     value = editing.weightInput,
                     onValueChange = onWeightChange,
                     label = { Text(stringResource(R.string.session_weight)) },
-                    suffix = { Text(stringResource(R.string.unit_kg)) },
+                    suffix = { Text(weightLabel()) },
                     isError = editing.weightError,
                     supportingText = if (editing.weightError) {
-                        { Text(stringResource(R.string.error_set_weight_range)) }
+                        { Text(liftWeightErrorText()) }
                     } else {
                         null
                     },
@@ -494,7 +531,42 @@ private fun EditSetDialog(
 }
 
 /**
- * Rest countdown after a set: a ring that empties, the time left in big numbers, and
+ * The rest timer is only started by the user, so this row offers a few times to start it with.
+ * Logging a set does not start it: not every set needs a timed rest.
+ */
+@Composable
+private fun RestStarter(onStart: (Int) -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("rest_starter"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.session_rest_title),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.semantics { heading() },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Rest.PRESET_SECONDS.forEach { seconds ->
+                val label = stringResource(R.string.session_rest_start_label, seconds)
+                FilledTonalButton(
+                    onClick = { onStart(seconds) },
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = label }
+                        .testTag("rest_start_$seconds"),
+                ) {
+                    Text(Rest.format(seconds * 1000L), maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Rest countdown: a ring that empties, the time left in big numbers, and
  * − 15 s, + 15 s and Skip. It counts down on screen from the end time the ViewModel keeps,
  * and buzzes once when the rest is over.
  */
@@ -641,6 +713,7 @@ private fun WorkoutSessionScreenPreview() {
             onFinish = {},
             onAdjustRest = {},
             onSkipRest = {},
+            onStartRest = {},
             onDismissError = {},
         )
     }

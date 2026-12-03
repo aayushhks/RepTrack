@@ -24,7 +24,20 @@ class RoomPlanRepository(
     }
 
     override suspend fun resetRoutine(routineId: String) {
-        dao.deleteRoutine(routineId)
+        dao.resetRoutine(routineId)
+    }
+
+    override fun observeTargetWeights(): Flow<Map<String, Map<String, Float>>> =
+        dao.observeTargets().map { rows ->
+            rows.groupBy { it.routineId }.mapValues { (_, targets) -> targets.associate { it.exerciseName to it.weightKg } }
+        }
+
+    override suspend fun setTargetWeight(routineId: String, exerciseName: String, weightKg: Float?) {
+        if (weightKg == null) {
+            dao.deleteTarget(routineId, exerciseName)
+        } else {
+            dao.upsertTarget(RoutineTargetEntity(routineId, exerciseName, weightKg))
+        }
     }
 
     override fun observeTrainingDays(): Flow<Set<DayOfWeek>> =
@@ -46,19 +59,22 @@ class RoomPlanRepository(
     }
 
     override suspend fun startCustomPlan(routines: List<NewRoutine>, schedule: Map<DayOfWeek, Int>): List<String> {
-        val ids = routines.map { newId() }
+        val ids = routines.map { it.id ?: newId() }
         dao.replaceCustomPlan(
             routines = routines.mapIndexed { index, routine -> CustomRoutineEntity(ids[index], routine.name, index) },
             exercises = routines.flatMapIndexed { index, routine ->
                 routine.exercises.mapIndexed { position, name -> RoutineExerciseEntity(ids[index], position, name) }
             },
             schedule = schedule.mapNotNull { (day, index) -> ids.getOrNull(index)?.let { ScheduleDayEntity(day.value, it) } },
+            targets = routines.flatMapIndexed { index, routine ->
+                routine.targets.map { (name, kg) -> RoutineTargetEntity(ids[index], name, kg) }
+            },
         )
         return ids
     }
 
     override suspend fun addRoutine(routine: NewRoutine): String =
-        newId().also { id -> dao.addCustomRoutine(id, routine.name, routine.exercises) }
+        newId().also { id -> dao.addCustomRoutine(id, routine.name, routine.exercises, routine.targets) }
 
     override suspend fun renameRoutine(id: String, name: String) {
         dao.renameCustomRoutine(id, name)

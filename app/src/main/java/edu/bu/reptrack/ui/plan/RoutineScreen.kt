@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -21,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,6 +43,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,11 +51,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.bu.reptrack.R
 import edu.bu.reptrack.domain.exercise.Exercise
+import edu.bu.reptrack.domain.profile.formatKg
 import edu.bu.reptrack.ui.components.Overline
 import edu.bu.reptrack.ui.components.VoltCard
 import edu.bu.reptrack.ui.components.readableWidth
 import edu.bu.reptrack.ui.theme.RepTrackTheme
 import edu.bu.reptrack.ui.theme.statStyle
+import edu.bu.reptrack.ui.units.liftWeightErrorText
+import edu.bu.reptrack.ui.units.weightLabel
+import edu.bu.reptrack.ui.units.weightText
 import java.util.Locale
 
 /** Connects the routine screen to its ViewModel. */
@@ -77,6 +85,10 @@ fun RoutineRoute(
         onMoveDown = viewModel::moveDown,
         onReset = viewModel::reset,
         onHowTo = onHowTo,
+        onEditWeight = viewModel::editWeight,
+        onWeightInput = viewModel::onWeightInput,
+        onSaveWeight = viewModel::saveWeight,
+        onDismissWeight = viewModel::dismissWeight,
         modifier = modifier,
     )
 }
@@ -99,7 +111,15 @@ fun RoutineScreen(
     onReset: () -> Unit,
     onHowTo: (exerciseName: String) -> Unit,
     modifier: Modifier = Modifier,
+    /** The planned weight of the exercise at an index: opens its dialog. */
+    onEditWeight: (index: Int) -> Unit = {},
+    onWeightInput: (String) -> Unit = {},
+    onSaveWeight: () -> Unit = {},
+    onDismissWeight: () -> Unit = {},
 ) {
+    state.editingWeight?.let { editing ->
+        WeightDialog(editing, onWeightInput, onSaveWeight, onDismissWeight)
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -143,7 +163,7 @@ fun RoutineScreen(
                     .padding(20.dp)
                     .testTag("routine_not_found"),
             )
-            else -> RoutineContent(state, onStart, onAdd, onSwap, onRemove, onMoveUp, onMoveDown, onReset, onHowTo)
+            else -> RoutineContent(state, onStart, onAdd, onSwap, onRemove, onMoveUp, onMoveDown, onReset, onHowTo, onEditWeight)
         }
     }
 }
@@ -159,6 +179,7 @@ private fun RoutineContent(
     onMoveDown: (index: Int) -> Unit,
     onReset: () -> Unit,
     onHowTo: (exerciseName: String) -> Unit,
+    onEditWeight: (index: Int) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -220,6 +241,7 @@ private fun RoutineContent(
                 canRemove = state.canRemove,
                 onOpen = { onHowTo(exercise.name) },
                 onSwap = { onSwap(index) },
+                onEditWeight = { onEditWeight(index) },
                 onMoveUp = { onMoveUp(index) },
                 onMoveDown = { onMoveDown(index) },
                 onRemove = { onRemove(index) },
@@ -261,6 +283,7 @@ private fun ExerciseRow(
     canRemove: Boolean,
     onOpen: () -> Unit,
     onSwap: () -> Unit,
+    onEditWeight: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
@@ -289,6 +312,13 @@ private fun ExerciseRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    text = exercise.targetKg?.let { stringResource(R.string.routine_target_weight, weightText(it)) }
+                        ?: stringResource(R.string.routine_no_target_weight),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (exercise.targetKg != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("routine_weight_$number"),
+                )
             }
             ExerciseMenu(
                 name = exercise.name,
@@ -297,6 +327,7 @@ private fun ExerciseRow(
                 canMoveDown = canMoveDown,
                 canRemove = canRemove,
                 onSwap = onSwap,
+                onEditWeight = onEditWeight,
                 onMoveUp = onMoveUp,
                 onMoveDown = onMoveDown,
                 onRemove = onRemove,
@@ -321,6 +352,7 @@ private fun ExerciseMenu(
     canMoveDown: Boolean,
     canRemove: Boolean,
     onSwap: () -> Unit,
+    onEditWeight: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
@@ -335,6 +367,11 @@ private fun ExerciseMenu(
                 text = { Text(stringResource(R.string.routine_swap)) },
                 onClick = { open = false; onSwap() },
                 modifier = Modifier.testTag("routine_swap_$number"),
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.routine_set_weight)) },
+                onClick = { open = false; onEditWeight() },
+                modifier = Modifier.testTag("routine_set_weight_$number"),
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.routine_move_up)) },
@@ -356,6 +393,42 @@ private fun ExerciseMenu(
             )
         }
     }
+}
+
+/** The weight planned for one exercise. An empty box clears it. */
+@Composable
+private fun WeightDialog(
+    editing: WeightEditUi,
+    onInput: (String) -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.routine_weight_title, editing.exercise)) },
+        text = {
+            OutlinedTextField(
+                value = editing.input,
+                onValueChange = onInput,
+                label = { Text(stringResource(R.string.picker_weight_label, weightLabel())) },
+                supportingText = {
+                    Text(if (editing.error) liftWeightErrorText() else stringResource(R.string.routine_weight_hint))
+                },
+                isError = editing.error,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.testTag("routine_weight_input"),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onSave, modifier = Modifier.testTag("routine_weight_save")) {
+                Text(stringResource(R.string.routine_weight_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.session_cancel)) }
+        },
+    )
 }
 
 @Preview(showBackground = true, heightDp = 800)

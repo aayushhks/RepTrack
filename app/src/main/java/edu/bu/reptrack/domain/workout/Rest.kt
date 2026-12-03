@@ -4,8 +4,14 @@ import java.util.Locale
 
 /** The rest timer between sets. Plain Kotlin so it is easy to test. */
 object Rest {
-    /** A common rest for strength sets: 90 seconds. */
+    /** What the timer total holds before the user starts one. */
     const val DEFAULT_MS = 90_000L
+
+    /** The times offered to start the timer with, in seconds. */
+    val PRESET_SECONDS = listOf(30, 60, 90, 120, 180)
+
+    const val MIN_SECONDS = 5
+    const val MAX_SECONDS = 600
 
     /** The − and + buttons change the rest by this much. */
     const val STEP_SECONDS = 15

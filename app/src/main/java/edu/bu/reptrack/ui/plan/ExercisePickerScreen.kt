@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +31,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -39,6 +41,8 @@ import edu.bu.reptrack.ui.components.IconTile
 import edu.bu.reptrack.ui.components.Overline
 import edu.bu.reptrack.ui.components.VoltCard
 import edu.bu.reptrack.ui.components.readableWidth
+import edu.bu.reptrack.ui.units.liftWeightErrorText
+import edu.bu.reptrack.ui.units.weightLabel
 
 /** Connects the exercise picker to its ViewModel, and closes it once the change is saved. */
 @Composable
@@ -56,6 +60,7 @@ fun ExercisePickerRoute(
         onBack = onBack,
         onQueryChange = viewModel::onQueryChange,
         onPick = viewModel::pick,
+        onWeightChange = viewModel::onWeightChange,
         modifier = modifier,
     )
 }
@@ -72,6 +77,10 @@ fun ExercisePickerScreen(
     onQueryChange: (String) -> Unit,
     onPick: (name: String) -> Unit,
     modifier: Modifier = Modifier,
+    /** Edits the weight planned for the picked exercise. Null: the screen has no weight box. */
+    onWeightChange: ((String) -> Unit)? = null,
+    /** Replaces the title, for a picker that is not about a routine. */
+    title: String? = null,
 ) {
     Column(
         modifier = modifier
@@ -88,7 +97,7 @@ fun ExercisePickerScreen(
             }
             val replacing = state.replacing
             Text(
-                text = if (replacing != null) {
+                text = title ?: if (replacing != null) {
                     stringResource(R.string.picker_swap_title, replacing)
                 } else {
                     stringResource(R.string.picker_add_title, state.routineName)
@@ -110,6 +119,23 @@ fun ExercisePickerScreen(
                 .padding(horizontal = 20.dp, vertical = 8.dp)
                 .testTag("picker_search"),
         )
+        if (onWeightChange != null) {
+            OutlinedTextField(
+                value = state.weightInput,
+                onValueChange = onWeightChange,
+                label = { Text(stringResource(R.string.picker_weight_label, weightLabel())) },
+                supportingText = {
+                    Text(if (state.weightError) liftWeightErrorText() else stringResource(R.string.picker_weight_hint))
+                },
+                isError = state.weightError,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .testTag("picker_weight"),
+            )
+        }
         if (state.saveFailed) {
             Text(
                 text = stringResource(R.string.plan_save_failed),

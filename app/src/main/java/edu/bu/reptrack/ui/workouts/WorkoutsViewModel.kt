@@ -8,7 +8,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import edu.bu.reptrack.RepTrackApplication
+import edu.bu.reptrack.data.plan.NewRoutine
 import edu.bu.reptrack.data.plan.PlanRepository
+import edu.bu.reptrack.data.plan.addToOwnPlan
 import edu.bu.reptrack.data.profile.ProfileRepository
 import edu.bu.reptrack.data.run.RunRepository
 import edu.bu.reptrack.data.weight.WeightRepository
@@ -24,19 +26,26 @@ import edu.bu.reptrack.domain.workout.DayActivity
 import edu.bu.reptrack.domain.workout.PlanDay
 import edu.bu.reptrack.domain.workout.CustomPlan
 import edu.bu.reptrack.domain.workout.PlanSnapshot
+import edu.bu.reptrack.domain.workout.RoutineName
 import edu.bu.reptrack.domain.workout.SessionSummary
 import edu.bu.reptrack.domain.workout.StarterRoutines
+import edu.bu.reptrack.domain.workout.SuggestedRoutine
+import edu.bu.reptrack.domain.workout.SuggestedRoutines
 import edu.bu.reptrack.domain.workout.WeekActivity
 import edu.bu.reptrack.domain.workout.WeekPlan
 import edu.bu.reptrack.domain.workout.WorkoutTemplate
 import edu.bu.reptrack.domain.workout.startOfWeekMillis
 import java.time.DayOfWeek
 import java.time.ZoneId
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /** Everything the Workouts tab needs to draw itself. */
 data class WorkoutsUiState(
@@ -61,6 +70,12 @@ data class WorkoutsUiState(
     val weekPlan: List<PlanDay> = emptyList(),
     /** The user made their own plan, so gym or home does not change it. */
     val isCustomPlan: Boolean = false,
+    /** Extra workouts that fit the plan, without the ones the user has. None without a plan. */
+    val suggestedRoutines: List<SuggestedRoutine> = emptyList(),
+    /** A routine was just made: the screen opens it, so the user can add exercises. */
+    val createdRoutineId: String? = null,
+    /** The last routine could not be saved. */
+    val saveFailed: Boolean = false,
 ) {
     /** The plan's other routines, listed under the one up next. */
     val otherRoutines: List<WorkoutTemplate> get() = routines.filter { it.id != nextRoutine?.id }
@@ -77,12 +92,16 @@ class WorkoutsViewModel(
     workouts: WorkoutRepository,
     runs: RunRepository,
     weights: WeightRepository,
-    planRepository: PlanRepository,
+    private val planRepository: PlanRepository,
     private val now: () -> Long = System::currentTimeMillis,
     private val zone: ZoneId = ZoneId.systemDefault(),
 ) : ViewModel() {
 
     private val chosenPlace = savedState.getStateFlow<String?>(KEY_PLACE, null)
+
+    private data class Local(val createdRoutineId: String? = null, val saveFailed: Boolean = false)
+
+    private val local = MutableStateFlow(Local())
 
     private data class Saved(
         val profile: UserProfile?,
@@ -108,7 +127,8 @@ class WorkoutsViewModel(
         planRepository.observeRoutineEdits().catch { emit(emptyMap()) },
         planRepository.observeTrainingDays().catch { emit(emptySet()) },
         planRepository.observeCustomPlan().catch { emit(CustomPlan()) },
-    ) { (profile, placeName, history, runList, weightList), edits, chosenDays, custom ->
+        local,
+    ) { (profile, placeName, history, runList, weightList), edits, chosenDays, custom, mine ->
         // A place picked on this screen wins over the one saved in the profile.
         val place = placeName?.let { TrainingPlace.valueOf(it) } ?: profile?.place ?: TrainingPlace.GYM
         val workoutTimes = history.map { it.session.finishedAt ?: it.session.startedAt }
@@ -130,20 +150,30 @@ class WorkoutsViewModel(
             WeightTrend.goalProgress(start.weightKg, latest.weightKg, it.goalWeightKg)
         }
 
+        // Without a profile and without a plan of their own, the user has no plan: nothing is suggested.
+        val hasPlan = profile != null || snapshot.isCustom
         WorkoutsUiState(
             isLoading = false,
             profile = profile,
             place = place,
             plan = snapshot.plan,
-            routines = snapshot.routines,
-            nextRoutine = snapshot.next,
+            routines = if (hasPlan) snapshot.routines else emptyList(),
+            nextRoutine = if (hasPlan) snapshot.next else null,
             week = WeekActivity.thisWeek(workoutTimes, runTimes, now(), zone),
             streakDays = WeekActivity.streakDays(workoutTimes + runTimes, now(), zone),
             workoutsThisWeek = workoutTimes.count { it >= startOfWeekMillis(now(), zone) },
             goalProgress = goalProgress,
             trainingDays = snapshot.trainingDays,
-            weekPlan = snapshot.week,
+            weekPlan = if (hasPlan) snapshot.week else emptyList(),
             isCustomPlan = snapshot.isCustom,
+            suggestedRoutines = if (profile == null) {
+                emptyList()
+            } else {
+                SuggestedRoutines.forPlan(snapshot.plan.type)
+                    .filter { suggested -> snapshot.routines.none { it.name.equals(suggested.name, ignoreCase = true) } }
+            },
+            createdRoutineId = mine.createdRoutineId,
+            saveFailed = mine.saveFailed,
         )
     }.stateIn(
             scope = viewModelScope,
@@ -154,6 +184,38 @@ class WorkoutsViewModel(
 
     fun onPlaceSelected(place: TrainingPlace) {
         savedState[KEY_PLACE] = place.name
+    }
+
+    /** Adds an empty routine called [name] to the user's own plan, and opens it. */
+    fun createRoutine(name: String) {
+        val clean = RoutineName.clean(name) ?: return
+        addToPlan(NewRoutine(clean))
+    }
+
+    /** Adds one of the [SuggestedRoutines] to the user's own plan, and opens it. */
+    fun addSuggested(id: String) {
+        val suggested = SuggestedRoutines.find(id) ?: return
+        addToPlan(NewRoutine(suggested.name, suggested.exercises))
+    }
+
+    /** The screen opened the new routine. */
+    fun onCreatedRoutineOpened() {
+        local.update { it.copy(createdRoutineId = null) }
+    }
+
+    private fun addToPlan(routine: NewRoutine) {
+        val state = uiState.value
+        local.update { it.copy(saveFailed = false) }
+        viewModelScope.launch {
+            try {
+                val id = planRepository.addToOwnPlan(routine, state.isCustomPlan, state.routines, state.trainingDays)
+                local.update { it.copy(createdRoutineId = id) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                local.update { it.copy(saveFailed = true) }
+            }
+        }
     }
 
     companion object {

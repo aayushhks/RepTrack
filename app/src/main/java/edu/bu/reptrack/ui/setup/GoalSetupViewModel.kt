@@ -12,27 +12,44 @@ import edu.bu.reptrack.data.profile.ProfileRepository
 import edu.bu.reptrack.data.weight.WeightRepository
 import edu.bu.reptrack.domain.profile.FieldError
 import edu.bu.reptrack.domain.profile.FitnessGoal
+import edu.bu.reptrack.domain.profile.Gender
 import edu.bu.reptrack.domain.profile.ProfileValidator
 import edu.bu.reptrack.domain.profile.StarterPlan
 import edu.bu.reptrack.domain.profile.TrainingPlace
+import edu.bu.reptrack.domain.profile.UserProfile
 import edu.bu.reptrack.domain.profile.formatKg
+import edu.bu.reptrack.domain.units.HeightUnit
+import edu.bu.reptrack.domain.units.UnitPrefs
+import edu.bu.reptrack.domain.units.Units
 import kotlin.math.abs
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** Everything the setup screen needs to draw itself. */
 data class GoalSetupUiState(
+    /** Height in cm. Used when the user's height unit is cm. */
     val height: String = "",
+    /** Feet and inches. Used when the user's height unit is feet and inches. */
+    val heightFeet: String = "",
+    val heightInches: String = "",
+    /** In the weight unit the user picked. */
     val weight: String = "",
     val goalWeight: String = "",
     val goal: FitnessGoal = FitnessGoal.LOSE_WEIGHT,
     val place: TrainingPlace = TrainingPlace.GYM,
+    /** Null until the user picks one: it has to be picked to save. */
+    val gender: Gender? = null,
+    val units: UnitPrefs = UnitPrefs(),
     val heightError: FieldError? = null,
+    val heightFeetError: FieldError? = null,
+    val heightInchesError: FieldError? = null,
     val weightError: FieldError? = null,
     val goalWeightError: FieldError? = null,
     val plan: StarterPlan = StarterPlan.suggest(FitnessGoal.LOSE_WEIGHT, TrainingPlace.GYM),
@@ -45,19 +62,28 @@ data class GoalSetupUiState(
  * rotation and the app being killed in the background. If a profile is already saved,
  * the form opens filled in, so the same screen works for editing stats from Profile.
  * A new weight also goes into the weight log, so the chart on Progress starts at setup.
+ *
+ * The user types in the units picked in settings (kg or lb, cm or feet and inches); the profile
+ * is always saved in kg and cm.
  */
 class GoalSetupViewModel(
     private val repository: ProfileRepository,
     private val weights: WeightRepository,
     private val savedState: SavedStateHandle,
     private val now: () -> Long = System::currentTimeMillis,
+    private val units: Flow<UnitPrefs> = flowOf(UnitPrefs()),
 ) : ViewModel() {
 
+    private val unitPrefs: StateFlow<UnitPrefs> = units.stateIn(viewModelScope, SharingStarted.Eagerly, UnitPrefs())
+
     private val height = savedState.getStateFlow(KEY_HEIGHT, "")
+    private val feet = savedState.getStateFlow(KEY_FEET, "")
+    private val inches = savedState.getStateFlow(KEY_INCHES, "")
     private val weight = savedState.getStateFlow(KEY_WEIGHT, "")
     private val goalWeight = savedState.getStateFlow(KEY_GOAL_WEIGHT, "")
     private val goal = savedState.getStateFlow(KEY_GOAL, FitnessGoal.LOSE_WEIGHT.name)
     private val place = savedState.getStateFlow(KEY_PLACE, TrainingPlace.GYM.name)
+    private val gender = savedState.getStateFlow<String?>(KEY_GENDER, null)
     private val done = MutableStateFlow(false)
 
     init {
@@ -65,21 +91,35 @@ class GoalSetupViewModel(
         if (formIsEmpty()) {
             viewModelScope.launch {
                 val saved = repository.profile.first() ?: return@launch
+                val prefs = units.first()
                 // The user may have started typing while the profile loaded. Do not overwrite that.
                 if (!formIsEmpty()) return@launch
+                val feetInches = Units.cmToFeetInches(saved.heightCm)
                 savedState[KEY_HEIGHT] = formatKg(saved.heightCm)
-                savedState[KEY_WEIGHT] = formatKg(saved.weightKg)
-                savedState[KEY_GOAL_WEIGHT] = formatKg(saved.goalWeightKg)
+                savedState[KEY_FEET] = feetInches.feet.toString()
+                savedState[KEY_INCHES] = feetInches.inches.toString()
+                savedState[KEY_WEIGHT] = Units.weightNumber(saved.weightKg, prefs.weight)
+                savedState[KEY_GOAL_WEIGHT] = Units.weightNumber(saved.goalWeightKg, prefs.weight)
                 savedState[KEY_GOAL] = saved.goal.name
                 savedState[KEY_PLACE] = saved.place.name
+                savedState[KEY_GENDER] = saved.gender?.name
             }
         }
     }
 
-    private fun formIsEmpty() = height.value.isEmpty() && weight.value.isEmpty() && goalWeight.value.isEmpty()
+    private fun formIsEmpty() =
+        height.value.isEmpty() && feet.value.isEmpty() && inches.value.isEmpty() && weight.value.isEmpty() && goalWeight.value.isEmpty()
 
-    private val form = combine(height, weight, goalWeight, goal, place) { h, w, g, goalName, placeName ->
-        FormValues(h, w, g, FitnessGoal.valueOf(goalName), TrainingPlace.valueOf(placeName))
+    private val form = combine(
+        combine(height, feet, inches) { h, f, i -> Triple(h, f, i) },
+        combine(weight, goalWeight) { w, g -> w to g },
+        combine(goal, place, gender) { goalName, placeName, genderName -> Triple(goalName, placeName, genderName) },
+        unitPrefs,
+    ) { (h, f, i), (w, g), (goalName, placeName, genderName), prefs ->
+        FormValues(
+            h, f, i, w, g,
+            FitnessGoal.valueOf(goalName), TrainingPlace.valueOf(placeName), genderOf(genderName), prefs,
+        )
     }
 
     val uiState: StateFlow<GoalSetupUiState> = combine(form, done) { values, isDone ->
@@ -92,6 +132,14 @@ class GoalSetupViewModel(
 
     fun onHeightChange(text: String) {
         savedState[KEY_HEIGHT] = ProfileValidator.cleanNumber(text)
+    }
+
+    fun onHeightFeetChange(text: String) {
+        savedState[KEY_FEET] = text.filter { it.isDigit() }.take(1)
+    }
+
+    fun onHeightInchesChange(text: String) {
+        savedState[KEY_INCHES] = text.filter { it.isDigit() }.take(2)
     }
 
     fun onWeightChange(text: String) {
@@ -110,12 +158,13 @@ class GoalSetupViewModel(
         savedState[KEY_PLACE] = place.name
     }
 
+    fun onGenderSelected(gender: Gender) {
+        savedState[KEY_GENDER] = gender.name
+    }
+
     /** Saves the profile if the form is valid, then marks setup as done. */
     fun save() {
-        val values = currentValues()
-        val profile = ProfileValidator.toProfile(
-            values.height, values.weight, values.goalWeight, values.goal, values.place,
-        ) ?: return
+        val profile = currentValues().toProfile() ?: return
         viewModelScope.launch {
             repository.saveProfile(profile)
             // Editing only the height or the goal should not add the same weight to the log again.
@@ -137,35 +186,99 @@ class GoalSetupViewModel(
 
     private fun currentValues() = FormValues(
         height.value,
+        feet.value,
+        inches.value,
         weight.value,
         goalWeight.value,
         FitnessGoal.valueOf(goal.value),
         TrainingPlace.valueOf(place.value),
+        genderOf(gender.value),
+        unitPrefs.value,
     )
 
     private data class FormValues(
         val height: String,
+        val feet: String,
+        val inches: String,
         val weight: String,
         val goalWeight: String,
         val goal: FitnessGoal,
         val place: TrainingPlace,
+        val gender: Gender?,
+        val units: UnitPrefs,
     ) {
+        private val weightRange get() = Units.bodyWeightRange(units.weight)
+
+        /** The height in cm from whichever unit the user types in, or null while it is not valid. */
+        private fun heightCm(): Float? {
+            if (units.height == HeightUnit.CM) {
+                if (ProfileValidator.check(height, ProfileValidator.HEIGHT_CM_RANGE) != null) return null
+                return height.trim().toFloat()
+            }
+            val total = totalInches() ?: return null
+            return Units.feetInchesToCm(0f, total.toFloat())
+        }
+
+        /** Feet and inches as whole inches, or null if either is missing or wrong. An empty inches box means 0. */
+        private fun totalInches(): Int? {
+            val ft = feet.toIntOrNull() ?: return null
+            val inch = if (inches.isEmpty()) 0 else inches.toIntOrNull() ?: return null
+            if (inch !in 0..11) return null
+            val total = ft * 12 + inch
+            return total.takeIf { it in Units.HEIGHT_INCHES_RANGE }
+        }
+
+        /** The profile in kg and cm, or null while something is missing or wrong. */
+        fun toProfile(): UserProfile? {
+            val cm = heightCm() ?: return null
+            if (ProfileValidator.check(weight, weightRange) != null) return null
+            if (ProfileValidator.check(goalWeight, weightRange) != null) return null
+            val gender = gender ?: return null
+            return UserProfile(
+                heightCm = cm,
+                weightKg = Units.displayToKg(weight.trim().toFloat(), units.weight),
+                goalWeightKg = Units.displayToKg(goalWeight.trim().toFloat(), units.weight),
+                goal = goal,
+                place = place,
+                gender = gender,
+            )
+        }
+
         fun toUiState(isDone: Boolean): GoalSetupUiState {
             // Only show an error once the user has typed something in that field.
             fun errorFor(text: String, range: ClosedFloatingPointRange<Float>) =
                 if (text.isEmpty()) null else ProfileValidator.check(text, range)
 
+            val inchesValid = inches.isEmpty() || inches.toIntOrNull() in 0..11
+            val feetError = when {
+                units.height == HeightUnit.CM || feet.isEmpty() -> null
+                feet.toIntOrNull() == null -> FieldError.NOT_A_NUMBER
+                inchesValid && totalInches() == null -> FieldError.OUT_OF_RANGE
+                else -> null
+            }
+            val inchesError = when {
+                units.height == HeightUnit.CM || inches.isEmpty() -> null
+                inchesValid -> null
+                else -> FieldError.OUT_OF_RANGE
+            }
+
             return GoalSetupUiState(
                 height = height,
+                heightFeet = feet,
+                heightInches = inches,
                 weight = weight,
                 goalWeight = goalWeight,
                 goal = goal,
                 place = place,
-                heightError = errorFor(height, ProfileValidator.HEIGHT_CM_RANGE),
-                weightError = errorFor(weight, ProfileValidator.WEIGHT_KG_RANGE),
-                goalWeightError = errorFor(goalWeight, ProfileValidator.WEIGHT_KG_RANGE),
+                gender = gender,
+                units = units,
+                heightError = if (units.height == HeightUnit.CM) errorFor(height, ProfileValidator.HEIGHT_CM_RANGE) else null,
+                heightFeetError = feetError,
+                heightInchesError = inchesError,
+                weightError = errorFor(weight, weightRange),
+                goalWeightError = errorFor(goalWeight, weightRange),
                 plan = StarterPlan.suggest(goal, place),
-                canSave = ProfileValidator.toProfile(height, weight, goalWeight, goal, place) != null,
+                canSave = toProfile() != null,
                 isDone = isDone,
             )
         }
@@ -173,10 +286,15 @@ class GoalSetupViewModel(
 
     companion object {
         private const val KEY_HEIGHT = "height"
+        private const val KEY_FEET = "height_feet"
+        private const val KEY_INCHES = "height_inches"
         private const val KEY_WEIGHT = "weight"
         private const val KEY_GOAL_WEIGHT = "goal_weight"
         private const val KEY_GOAL = "goal"
         private const val KEY_PLACE = "place"
+        private const val KEY_GENDER = "gender"
+
+        private fun genderOf(name: String?): Gender? = Gender.entries.firstOrNull { it.name == name }
 
         /** The form shows one decimal, so anything closer than this is the same weight. */
         private const val SAME_WEIGHT_KG = 0.05f
@@ -188,6 +306,7 @@ class GoalSetupViewModel(
                     repository = app.container.profileRepository,
                     weights = app.container.weightRepository,
                     savedState = createSavedStateHandle(),
+                    units = app.container.profileRepository.units,
                 )
             }
         }

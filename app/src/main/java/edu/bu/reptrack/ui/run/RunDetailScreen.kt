@@ -51,6 +51,9 @@ import edu.bu.reptrack.ui.components.VoltCard
 import edu.bu.reptrack.ui.components.readableWidth
 import edu.bu.reptrack.ui.theme.RepTrackTheme
 import edu.bu.reptrack.ui.theme.statStyle
+import edu.bu.reptrack.ui.units.distanceLabel
+import edu.bu.reptrack.ui.units.distanceNumber
+import edu.bu.reptrack.ui.units.paceText
 import java.time.ZoneId
 import java.util.Locale
 
@@ -198,12 +201,12 @@ private fun RunDetailContent(
             Overline(stringResource(R.string.run_detail_distance))
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    text = RunFormat.km(run.distanceM),
+                    text = distanceNumber(run.distanceM),
                     style = statStyle(72.sp),
                     modifier = Modifier.testTag("run_detail_distance"),
                 )
                 Text(
-                    text = stringResource(R.string.run_detail_km),
+                    text = distanceLabel(),
                     style = statStyle(28.sp),
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(start = 6.dp, bottom = 8.dp),
@@ -221,7 +224,7 @@ private fun RunDetailContent(
             )
             StatTile(
                 label = stringResource(R.string.run_pace),
-                value = stringResource(R.string.run_pace_value, RunFormat.pace(run.paceSecondsPerKm)),
+                value = stringResource(R.string.run_pace_value, paceText(run.paceSecondsPerKm), distanceLabel()),
                 valueSize = 26.sp,
                 modifier = Modifier.weight(1f),
                 valueModifier = Modifier.testTag("run_detail_pace"),

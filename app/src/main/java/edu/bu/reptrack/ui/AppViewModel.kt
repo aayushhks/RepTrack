@@ -10,6 +10,7 @@ import edu.bu.reptrack.data.auth.AuthRepository
 import edu.bu.reptrack.data.profile.ProfileRepository
 import edu.bu.reptrack.domain.auth.FirstScreen
 import edu.bu.reptrack.domain.settings.ThemeMode
+import edu.bu.reptrack.domain.units.UnitPrefs
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -25,6 +26,10 @@ class AppViewModel(
     /** Dark until DataStore answers, so the default look shows without a flash. */
     val themeMode: StateFlow<ThemeMode> = profileRepository.themeMode
         .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.DARK)
+
+    /** The units the user picked. Metric until DataStore answers. */
+    val units: StateFlow<UnitPrefs> = profileRepository.units
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UnitPrefs())
 
     /** Null while DataStore is still being read, then true or false. */
     val isSetupDone: StateFlow<Boolean?> = profileRepository.isSetupDone

@@ -15,6 +15,13 @@ object Routes {
 
     fun workoutSession(routineId: String) = "workout_session/$routineId"
 
+    /** The id of a workout that starts with no exercises: the user adds them as they go. */
+    const val FREE_WORKOUT = "free"
+
+    /** The exercise picker opened from inside a workout. It hands the pick back through [KEY_PICKED_EXERCISE]. */
+    const val SESSION_PICK = "session_pick"
+    const val KEY_PICKED_EXERCISE = "picked_exercise"
+
     /** The walk or run screen, also inside the Workouts tab. */
     const val RUN = "run"
 
@@ -39,6 +46,12 @@ object Routes {
     const val ARG_RUN_ID = "runId"
     const val RUN_DETAIL = "run_detail/{$ARG_RUN_ID}"
     const val RUN_STORY = "run_story/{$ARG_RUN_ID}"
+
+    // A finished workout from the history, in the same graph: what was done, exercise by exercise.
+    const val ARG_WORKOUT_ID = "workoutId"
+    const val WORKOUT_DETAIL = "workout_detail/{$ARG_WORKOUT_ID}"
+
+    fun workoutDetail(workoutId: Long) = "workout_detail/$workoutId"
 
     fun runDetail(runId: Long) = "run_detail/$runId"
 

@@ -24,11 +24,12 @@ class ExercisePickerScreenTest {
 
     private var picked: String? = null
     private var typed: String? = null
+    private var typedWeight: String? = null
 
     private val dips = Exercise(3, "Dips", "", "Chest", listOf("Chest", "Triceps"), emptyList(), null)
     private val incline = Exercise(2, "Incline Bench Press", "", "Chest", listOf("Chest"), listOf("Barbell"), null)
 
-    private fun show(state: ExercisePickerUiState) {
+    private fun show(state: ExercisePickerUiState, withWeight: Boolean = true) {
         composeRule.setContent {
             RepTrackTheme {
                 ExercisePickerScreen(
@@ -36,9 +37,33 @@ class ExercisePickerScreenTest {
                     onBack = {},
                     onQueryChange = { typed = it },
                     onPick = { picked = it },
+                    onWeightChange = if (withWeight) ({ typedWeight = it }) else null,
                 )
             }
         }
+    }
+
+    @Test
+    fun weightBox_isThereForRoutines_andReportsTyping() {
+        show(ExercisePickerUiState(isLoading = false, routineName = "Upper body"))
+
+        composeRule.onNodeWithTag("picker_weight").performTextInput("40")
+
+        assertEquals("40", typedWeight)
+    }
+
+    @Test
+    fun weightBox_isHidden_whenTheScreenHasNoUseForIt() {
+        show(ExercisePickerUiState(isLoading = false), withWeight = false)
+
+        composeRule.onNodeWithTag("picker_weight").assertDoesNotExist()
+    }
+
+    @Test
+    fun weightBox_showsItsError() {
+        show(ExercisePickerUiState(isLoading = false, weightInput = "900", weightError = true))
+
+        composeRule.onNodeWithText("Enter a weight from 0 to 500 kg, or leave it empty for bodyweight").assertIsDisplayed()
     }
 
     @Test
