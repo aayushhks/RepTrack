@@ -69,7 +69,6 @@ import edu.bu.reptrack.R
 import edu.bu.reptrack.ui.units.liftWeightErrorText
 import edu.bu.reptrack.ui.units.weightLabel
 import edu.bu.reptrack.ui.units.weightNumber
-import edu.bu.reptrack.ui.units.weightText
 import edu.bu.reptrack.domain.workout.LoggedSet
 import edu.bu.reptrack.domain.workout.Rest
 import edu.bu.reptrack.ui.components.ErrorCard
@@ -264,7 +263,6 @@ fun WorkoutSessionScreen(
                         stringResource(
                             R.string.session_totals,
                             pluralStringResource(R.plurals.set_count, state.setCount, state.setCount),
-                            weightText(state.totalVolumeKg),
                         )
                     },
                     style = MaterialTheme.typography.bodyMedium,

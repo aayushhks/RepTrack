@@ -584,7 +584,6 @@ private fun HistoryCard(summary: SessionSummary, onClick: () -> Unit, modifier: 
             R.string.history_stats,
             pluralStringResource(R.plurals.exercise_count, summary.exerciseCount, summary.exerciseCount),
             pluralStringResource(R.plurals.set_count, summary.setCount, summary.setCount),
-            weightText(summary.totalVolumeKg),
         ),
         statsTag = "history_stats_${session.id}",
         onClick = onClick,

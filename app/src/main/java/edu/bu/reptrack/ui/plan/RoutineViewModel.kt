@@ -125,6 +125,11 @@ class RoutineViewModel(
 
     fun moveDown(index: Int) = change { RoutineEdits.move(it, index, 1) }
 
+    /** Saves the order the user dragged the exercises into. Ignored unless it holds exactly the same exercises. */
+    fun reorder(names: List<String>) = change { current ->
+        if (names.size == current.size && names.toSet() == current.toSet()) names else current
+    }
+
     /** Back to the built-in exercises. */
     fun reset() = save { planRepository.resetRoutine(routineId) }
 

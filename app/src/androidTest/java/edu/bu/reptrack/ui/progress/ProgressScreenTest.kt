@@ -90,7 +90,7 @@ class ProgressScreenTest {
 
         composeRule.onNodeWithText("Upper body").assertIsDisplayed()
         composeRule.onNodeWithText("52 min").assertIsDisplayed()
-        composeRule.onNodeWithTag("history_stats_7").assertTextEquals("2 exercises, 3 sets, 1200 kg volume")
+        composeRule.onNodeWithTag("history_stats_7").assertTextEquals("2 exercises, 3 sets")
     }
 
     @Test

@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -30,15 +31,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.bu.reptrack.R
 import edu.bu.reptrack.domain.profile.formatKg
+import edu.bu.reptrack.domain.units.Units
 import edu.bu.reptrack.domain.workout.LoggedSet
+import edu.bu.reptrack.domain.workout.ShareExercise
+import edu.bu.reptrack.domain.workout.ShareText
 import edu.bu.reptrack.domain.workout.WorkoutSession
 import edu.bu.reptrack.ui.components.ErrorCard
 import edu.bu.reptrack.ui.components.VoltCard
 import edu.bu.reptrack.ui.components.readableWidth
+import edu.bu.reptrack.ui.components.shareText
 import edu.bu.reptrack.ui.theme.RepTrackTheme
+import edu.bu.reptrack.ui.units.LocalUnits
 import edu.bu.reptrack.ui.units.weightLabel
 import edu.bu.reptrack.ui.units.weightNumber
-import edu.bu.reptrack.ui.units.weightText
 
 /** Connects the past workout screen to its ViewModel. */
 @Composable
@@ -78,7 +83,7 @@ fun WorkoutDetailScreen(
                 )
             }
             if (session != null) {
-                Column(modifier = Modifier.padding(start = 4.dp)) {
+                Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
                     Text(
                         text = session.name,
                         style = MaterialTheme.typography.headlineMedium,
@@ -91,6 +96,19 @@ fun WorkoutDetailScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                if (state.exercises.isNotEmpty()) {
+                    val context = LocalContext.current
+                    val unit = LocalUnits.current.weight
+                    val chooser = stringResource(R.string.share_chooser)
+                    IconButton(
+                        onClick = {
+                            shareText(context, session.name, sessionShareText(context, session, state.exercises, unit), chooser)
+                        },
+                        modifier = Modifier.testTag("workout_detail_share"),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_share), contentDescription = stringResource(R.string.share_workout))
+                    }
                 }
             }
         }
@@ -135,7 +153,6 @@ private fun WorkoutDetailContent(state: WorkoutDetailUiState) {
                 R.string.history_stats,
                 pluralStringResource(R.plurals.exercise_count, state.exercises.size, state.exercises.size),
                 pluralStringResource(R.plurals.set_count, state.setCount, state.setCount),
-                weightText(state.volumeKg),
             ),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -160,6 +177,30 @@ private fun WorkoutDetailContent(state: WorkoutDetailUiState) {
         }
     }
 }
+
+/** The words to send for a workout that was done: its name and date, then the sets of every exercise with their weights. */
+private fun sessionShareText(
+    context: android.content.Context,
+    session: WorkoutSession,
+    exercises: List<ExerciseSets>,
+    unit: edu.bu.reptrack.domain.units.WeightUnit,
+): String = ShareText.workout(
+    name = session.name,
+    subtitle = formatWorkoutDate(session.finishedAt ?: session.startedAt),
+    exercises = exercises.map { exercise ->
+        ShareExercise(
+            name = exercise.name,
+            details = exercise.sets.map { set ->
+                if (set.weightKg == 0f) {
+                    context.getString(R.string.session_set_bodyweight, set.reps)
+                } else {
+                    context.getString(R.string.session_set_value, Units.weightText(set.weightKg, unit), set.reps)
+                }
+            },
+        )
+    },
+    footer = context.getString(R.string.share_footer),
+)
 
 @Composable
 private fun SetRow(set: LoggedSet) {

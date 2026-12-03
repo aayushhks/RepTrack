@@ -233,7 +233,7 @@ fun WorkoutsScreen(
         val next = state.nextRoutine
         if (profile != null && next != null) {
             TodayCard(
-                planName = if (state.isCustomPlan) stringResource(R.string.plan_my_plan) else stringResource(state.plan.type.labelRes()),
+                planName = if (state.isCustomPlan) stringResource(R.string.plan_built_by_you) else stringResource(state.plan.type.labelRes()),
                 daysPerWeek = state.trainingDays.size,
                 routine = next,
                 workoutsThisWeek = state.workoutsThisWeek,

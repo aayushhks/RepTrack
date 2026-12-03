@@ -154,14 +154,10 @@ class PlanViewModel(
         save { planRepository.startFromSuggested(state.routines, state.trainingDays) }
     }
 
-    /** Starts an empty plan with one routine called [name], on the current training days, and opens it. */
+    /** Starts a blank week: one empty workout called [name], and a rest day on every day until the user picks workouts. */
     fun startFromScratch(name: String) {
         val clean = RoutineName.clean(name) ?: return
-        val days = uiState.value.trainingDays
-        save {
-            val ids = planRepository.startCustomPlan(listOf(NewRoutine(clean)), CustomPlan.rotation(1, days))
-            local.update { it.copy(createdRoutineId = ids.firstOrNull()) }
-        }
+        save { planRepository.startCustomPlan(listOf(NewRoutine(clean)), emptyMap()) }
     }
 
     /** Adds an empty routine called [name] and opens it. It goes on no day until the user picks one. */
@@ -189,7 +185,7 @@ class PlanViewModel(
         save { planRepository.deleteRoutine(id, CustomPlan.scheduleAfterDelete(state.schedule, id, remaining)) }
     }
 
-    /** Puts a routine on [day], or makes it a day off when [routineId] is null. The last training day stays. */
+    /** Puts a routine on [day], or makes it a day off when [routineId] is null. All seven days may be days off. */
     fun setDayRoutine(day: DayOfWeek, routineId: String?) {
         val state = uiState.value
         if (!state.isCustom) return
@@ -199,7 +195,7 @@ class PlanViewModel(
             if (state.routines.none { it.id == routineId }) return
             state.schedule + (day to routineId)
         }
-        if (changed.isEmpty() || changed == state.schedule) return
+        if (changed == state.schedule) return
         save { planRepository.setSchedule(changed) }
     }
 

@@ -58,6 +58,21 @@ class RoutineViewModelTest {
     }
 
     @Test
+    fun reorder_savesTheDraggedOrder_butIgnoresAListWithOtherExercises() = runTest {
+        val viewModel = open()
+
+        viewModel.reorder(listOf("Biceps curl", "Bench press", "Barbell row", "Overhead press", "Lat pulldown"))
+        assertEquals(
+            listOf("Biceps curl", "Bench press", "Barbell row", "Overhead press", "Lat pulldown"),
+            plan.edits.value["upper"],
+        )
+
+        viewModel.reorder(listOf("Squat"))
+        assertEquals("Biceps curl", viewModel.uiState.value.exercises.first().name)
+        assertEquals(5, viewModel.uiState.value.exercises.size)
+    }
+
+    @Test
     fun moveUpAndDown() = runTest {
         val viewModel = open()
 

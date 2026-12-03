@@ -131,19 +131,19 @@ class PlanViewModelTest {
     }
 
     @Test
-    fun startFromScratch_makesOneEmptyRoutineOnTheTrainingDays_andOpensIt() = runTest {
+    fun startFromScratch_makesOneEmptyWorkout_andABlankWeek() = runTest {
         val viewModel = openWithProfile()
 
         viewModel.startFromScratch("  Push day ")
 
         val state = viewModel.uiState.value
+        assertTrue(state.isCustom)
         assertEquals(listOf("Push day"), state.routines.map { it.name })
         assertTrue(state.routines.single().exercises.isEmpty())
-        assertEquals(setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY), state.schedule.keys)
-        assertEquals("custom_1", state.createdRoutineId)
-
-        viewModel.onCreatedRoutineOpened()
-        assertNull(viewModel.uiState.value.createdRoutineId)
+        assertTrue(state.schedule.isEmpty())
+        assertTrue(state.week.all { !it.isTrainingDay })
+        // Nothing is opened: the user stays on the plan to fill in the week.
+        assertNull(state.createdRoutineId)
     }
 
     @Test
@@ -183,25 +183,26 @@ class PlanViewModelTest {
     }
 
     @Test
-    fun pickingARoutineForADay_orARestDay_butNeverTheLastTrainingDay() = runTest {
+    fun pickingARoutineForADay_orARestDay() = runTest {
         val viewModel = openWithProfile()
         viewModel.startFromScratch("Push")
         viewModel.addRoutine("Legs")
 
         viewModel.setDayRoutine(DayOfWeek.SATURDAY, "custom_2")
-        viewModel.setDayRoutine(DayOfWeek.MONDAY, null)
+        viewModel.setDayRoutine(DayOfWeek.MONDAY, "custom_1")
         viewModel.setDayRoutine(DayOfWeek.WEDNESDAY, "custom_2")
+        viewModel.setDayRoutine(DayOfWeek.MONDAY, null)
 
         assertEquals(
-            mapOf(DayOfWeek.WEDNESDAY to "custom_2", DayOfWeek.FRIDAY to "custom_1", DayOfWeek.SATURDAY to "custom_2"),
+            mapOf(DayOfWeek.WEDNESDAY to "custom_2", DayOfWeek.SATURDAY to "custom_2"),
             viewModel.uiState.value.schedule,
         )
-        assertEquals(3, viewModel.uiState.value.trainingDays.size)
+        assertEquals(2, viewModel.uiState.value.trainingDays.size)
 
+        // Every day may be a rest day.
         viewModel.setDayRoutine(DayOfWeek.WEDNESDAY, null)
-        viewModel.setDayRoutine(DayOfWeek.FRIDAY, null)
         viewModel.setDayRoutine(DayOfWeek.SATURDAY, null)
-        assertEquals(mapOf(DayOfWeek.SATURDAY to "custom_2"), viewModel.uiState.value.schedule)
+        assertTrue(viewModel.uiState.value.schedule.isEmpty())
     }
 
     @Test

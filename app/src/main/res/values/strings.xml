@@ -27,7 +27,7 @@
     <string name="profile_unit_kg">kg</string>
     <string name="profile_unit_lb">lb</string>
     <string name="profile_unit_cm">cm</string>
-    <string name="profile_unit_ft_in">ft + in</string>
+    <string name="profile_unit_ft_in">ft/in</string>
     <string name="profile_unit_km">km</string>
     <string name="profile_unit_mi">mi</string>
     <string name="setup_goal_label">Your goal</string>
@@ -121,22 +121,30 @@
     <string name="plan_routine_summary">%1$s · %2$s</string>
     <string name="plan_save_failed">That change was not saved. Please try again.</string>
     <!-- The user's own plan -->
-    <string name="plan_my_plan">My plan</string>
+    <string name="plan_my_plan">Custom plan</string>
+    <string name="plan_built_by_you">Built by you</string>
     <string name="plan_your_week">Your week</string>
-    <string name="plan_your_week_message">Tap a day to open its workout, pick another one or make it a rest day. Your choice repeats every week.</string>
+    <string name="plan_your_week_message">Tap a day to open its workout, switch to another one or make it a rest day. Your choice repeats every week.</string>
     <string name="plan_open_routine">Open %1$s</string>
+    <string name="plan_switch_workout">Switch workout</string>
+    <string name="plan_make_rest">Make it a rest day</string>
+    <string name="plan_switch_title">Workout for %1$s</string>
+    <string name="plan_switch_search">Search your workouts</string>
+    <string name="plan_switch_none">No workout matches that search.</string>
+    <string name="plan_switch_close">Close</string>
+    <string name="plan_blank_week">No workouts on any day yet. Tap a day to pick one.</string>
+    <string name="plan_default_workout">Workout 1</string>
     <string name="plan_current">Current</string>
     <string name="plan_choose_for_day">choose the workout for %1$s</string>
     <string name="plan_day_off">Rest day</string>
     <string name="plan_new_routine">New workout</string>
     <string name="plan_use_suggested">Go back to the suggested plan</string>
     <string name="plan_make_own_title">Make your own plan</string>
-    <string name="plan_make_own_message">Name your own workouts, pick their exercises and choose which one you do each day.</string>
-    <string name="plan_start_from_suggested">Start from this plan</string>
-    <string name="plan_start_from_scratch">Start from scratch</string>
+    <string name="plan_make_own_message">Edit the suggested workouts and days, or start with a blank week and fill it in yourself.</string>
+    <string name="plan_start_from_suggested">Edit this plan</string>
+    <string name="plan_start_from_scratch">Start with a blank week</string>
     <string name="plan_rename">Rename</string>
     <string name="plan_delete">Delete</string>
-    <string name="plan_first_routine_title">Name your first workout</string>
     <string name="plan_create">Create</string>
     <string name="plan_rename_title">Rename workout</string>
     <string name="plan_save">Save</string>
@@ -164,6 +172,10 @@
     <string name="routine_weight_save">Save</string>
     <string name="routine_move_up">Move up</string>
     <string name="routine_move_down">Move down</string>
+    <string name="routine_reorder_hint">Hold an exercise, then slide it up or down to reorder.</string>
+    <string name="share_workout">Share workout</string>
+    <string name="share_chooser">Share workout</string>
+    <string name="share_footer">Made with RepTrack</string>
     <string name="routine_remove">Remove</string>
     <string name="routine_add">Add exercise</string>
     <string name="routine_empty">No exercises yet. Add the first one to start this workout.</string>
@@ -211,8 +223,8 @@
     <string name="session_cancel">Cancel</string>
     <string name="session_delete_set">Delete set</string>
     <string name="session_no_sets">No sets yet. Log one to finish the session.</string>
-    <!-- Example: "3 sets, 1160 kg total volume" -->
-    <string name="session_totals">%1$s, %2$s total volume</string>
+    <!-- Example: "3 sets" -->
+    <string name="session_totals">%1$s</string>
     <string name="session_finish">Finish session</string>
     <string name="session_rest_left">Rest %1$s</string>
     <string name="session_rest_title">Rest timer</string>
@@ -275,8 +287,8 @@
     <string name="weight_delete_message">%1$s from %2$s will be removed from your log.</string>
     <string name="weight_delete_confirm">Delete</string>
     <string name="weight_delete_cancel">Keep</string>
-    <!-- Example: "5 exercises, 15 sets, 4250 kg volume" -->
-    <string name="history_stats">%1$s, %2$s, %3$s volume</string>
+    <!-- Example: "5 exercises, 15 sets" -->
+    <string name="history_stats">%1$s, %2$s</string>
     <string name="history_duration_short">Under 1 min</string>
     <string name="history_duration_minutes">%1$d min</string>
     <string name="history_duration_hours">%1$d h %2$d min</string>

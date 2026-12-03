@@ -230,7 +230,7 @@ class WorkoutsScreenTest {
             ),
         )
 
-        composeRule.onNodeWithTag("plan_name").assertTextEquals("My plan")
+        composeRule.onNodeWithTag("plan_name").assertTextEquals("Built by you")
         composeRule.onNodeWithText("Home").assertDoesNotExist()
         composeRule.onNodeWithTag("start_custom_1").assertExists()
         composeRule.onNodeWithTag("open_custom_2").performScrollTo().assertIsDisplayed()

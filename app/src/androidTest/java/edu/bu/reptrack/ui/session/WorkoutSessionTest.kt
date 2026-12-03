@@ -101,7 +101,7 @@ class WorkoutSessionTest {
         logSquat("60", "10")
 
         composeRule.onNodeWithText("60 kg × 10").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("1 set, 600 kg total volume").assertIsDisplayed()
+        composeRule.onNodeWithText("1 set").assertIsDisplayed()
 
         composeRule.onNodeWithTag("finish_button").assertIsEnabled().performClick()
 

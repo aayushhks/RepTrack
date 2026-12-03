@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -352,10 +354,15 @@ private fun formatBackupTime(millis: Long): String =
         .withLocale(Locale.getDefault())
         .format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
 
-/** Weight, height and distance units: one row each, picked separately. Saved right away. */
+/** Weight, height and distance units side by side (they wrap on a narrow screen or a big font). Saved right away. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UnitsPicker(units: UnitPrefs, onChange: (UnitPrefs) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.testTag("units_picker")) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.testTag("units_picker"),
+    ) {
         UnitRow(
             label = R.string.profile_units_weight,
             tag = "units_weight",
@@ -404,7 +411,7 @@ private fun <T> UnitRow(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        SingleChoiceSegmentedButtonRow {
             options.forEachIndexed { index, (value, text) ->
                 SegmentedButton(
                     selected = selected == value,
