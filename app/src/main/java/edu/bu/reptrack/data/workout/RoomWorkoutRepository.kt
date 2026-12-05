@@ -1,5 +1,7 @@
 package edu.bu.reptrack.data.workout
 
+import edu.bu.reptrack.domain.workout.FinishedSet
+import edu.bu.reptrack.domain.workout.LiftHistory
 import edu.bu.reptrack.domain.workout.LoggedSet
 import edu.bu.reptrack.domain.workout.SessionSummary
 import edu.bu.reptrack.domain.workout.WorkoutSession
@@ -54,6 +56,15 @@ class RoomWorkoutRepository(
 
     override fun observeHistory(): Flow<List<SessionSummary>> =
         dao.observeHistory().map { rows -> rows.map { it.toDomain() } }
+
+    override suspend fun liftHistory(exerciseNames: List<String>): Map<String, LiftHistory> {
+        if (exerciseNames.isEmpty()) return emptyMap()
+        val byName = dao.finishedSetsOf(exerciseNames.map { it.lowercase() }.distinct())
+            .groupBy { it.exerciseName.lowercase() }
+        return exerciseNames.associateWith { name ->
+            LiftHistory.from(byName[name.lowercase()].orEmpty().map { it.toDomain() })
+        }
+    }
 }
 
 private fun WorkoutSessionEntity.toDomain() = WorkoutSession(
@@ -72,6 +83,14 @@ private fun WorkoutSetEntity.toDomain() = LoggedSet(
     weightKg = weightKg,
     reps = reps,
     loggedAt = loggedAt,
+)
+
+private fun FinishedSetRow.toDomain() = FinishedSet(
+    sessionId = sessionId,
+    finishedAt = finishedAt,
+    setNumber = setNumber,
+    weightKg = weightKg,
+    reps = reps,
 )
 
 private fun SessionSummaryRow.toDomain() = SessionSummary(

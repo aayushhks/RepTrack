@@ -1,6 +1,8 @@
 package edu.bu.reptrack.testing
 
 import edu.bu.reptrack.data.workout.WorkoutRepository
+import edu.bu.reptrack.domain.workout.FinishedSet
+import edu.bu.reptrack.domain.workout.LiftHistory
 import edu.bu.reptrack.domain.workout.LoggedSet
 import edu.bu.reptrack.domain.workout.SessionSummary
 import edu.bu.reptrack.domain.workout.WorkoutSession
@@ -96,4 +98,15 @@ class FakeWorkoutRepository(
                     )
                 }
         }
+
+    override suspend fun liftHistory(exerciseNames: List<String>): Map<String, LiftHistory> {
+        val finishedAt = sessions.value.mapNotNull { session -> session.finishedAt?.let { session.id to it } }.toMap()
+        return exerciseNames.associateWith { name ->
+            LiftHistory.from(
+                sets.value
+                    .filter { it.exerciseName.equals(name, ignoreCase = true) && it.sessionId in finishedAt }
+                    .map { FinishedSet(it.sessionId, finishedAt.getValue(it.sessionId), it.setNumber, it.weightKg, it.reps) },
+            )
+        }
+    }
 }

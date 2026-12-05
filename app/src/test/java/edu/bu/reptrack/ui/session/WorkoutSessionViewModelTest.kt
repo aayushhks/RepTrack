@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import edu.bu.reptrack.domain.units.UnitPrefs
 import edu.bu.reptrack.domain.units.Units
 import edu.bu.reptrack.domain.units.WeightUnit
+import edu.bu.reptrack.domain.workout.PastSet
 import edu.bu.reptrack.domain.workout.Rest
 import edu.bu.reptrack.testing.FakePlanRepository
 import edu.bu.reptrack.testing.FakeWorkoutRepository
@@ -558,5 +559,116 @@ class WorkoutSessionViewModelTest {
         viewModel.swapExercise("Bench press", "Push-up")
 
         assertEquals(listOf("Push-up", "Squat"), viewModel.names())
+    }
+
+    // ---- Last time and records ----
+
+    /** A finished workout from before, at the current clock. */
+    private suspend fun pastWorkout(vararg sets: Triple<String, Float, Int>) {
+        val id = repository.startSession("full_body_a", "Full body A")
+        sets.forEach { (name, kg, reps) -> repository.addSet(id, name, kg, reps) }
+        repository.finishSession(id)
+    }
+
+    private fun WorkoutSessionViewModel.card(name: String) = uiState.value.exercises.first { it.name == name }
+
+    @Test
+    fun lastTime_showsOnTheCard_andGivesTheNextSet() = runTest {
+        clock = 500L
+        pastWorkout(Triple("Bench press", 60f, 8), Triple("Bench press", 60f, 8), Triple("Bench press", 55f, 10))
+        clock = 1_000L
+
+        val viewModel = newViewModel()
+        advanceUntilIdle()
+
+        val bench = viewModel.card("Bench press")
+        assertEquals(500L, bench.lastAt)
+        assertEquals(3, bench.lastSets.size)
+        assertEquals("60", bench.weightHint)
+        assertEquals("8", bench.repsHint)
+        assertEquals(PastSet(60f, 8), bench.nextSet)
+        // Never done before: nothing to show.
+        assertNull(viewModel.card("Squat").lastAt)
+        assertEquals("", viewModel.card("Squat").repsHint)
+    }
+
+    @Test
+    fun addSet_withEmptyBoxes_logsLastTimesNumbers_thenMovesToTheNextSet() = runTest {
+        pastWorkout(Triple("Bench press", 60f, 8), Triple("Bench press", 55f, 10))
+        val viewModel = newViewModel()
+        advanceUntilIdle()
+
+        viewModel.addSet("Bench press")
+        advanceUntilIdle()
+
+        val logged = viewModel.card("Bench press").sets.single()
+        assertEquals(60f, logged.weightKg)
+        assertEquals(8, logged.reps)
+        assertEquals("55", viewModel.card("Bench press").weightHint)
+        assertEquals("10", viewModel.card("Bench press").repsHint)
+    }
+
+    @Test
+    fun typedNumbers_winOverLastTime() = runTest {
+        pastWorkout(Triple("Bench press", 60f, 8))
+        val viewModel = newViewModel()
+        advanceUntilIdle()
+
+        viewModel.onWeightChange("Bench press", "62.5")
+        assertEquals(PastSet(62.5f, 8), viewModel.card("Bench press").nextSet)
+        viewModel.addSet("Bench press")
+        advanceUntilIdle()
+
+        assertEquals(62.5f, viewModel.card("Bench press").sets.single().weightKg)
+    }
+
+    @Test
+    fun neverDone_emptyBoxes_stillAskForReps() = runTest {
+        val viewModel = newViewModel()
+        advanceUntilIdle()
+
+        assertNull(viewModel.card("Squat").nextSet)
+        viewModel.addSet("Squat")
+        advanceUntilIdle()
+
+        assertTrue(viewModel.card("Squat").repsError)
+        assertTrue(viewModel.card("Squat").sets.isEmpty())
+    }
+
+    @Test
+    fun aSetThatBeatsTheBest_isMarked() = runTest {
+        pastWorkout(Triple("Squat", 100f, 5))
+        val viewModel = newViewModel()
+        advanceUntilIdle()
+
+        viewModel.log("Squat", "90", "5")
+        viewModel.log("Squat", "105", "5")
+        advanceUntilIdle()
+
+        val squat = viewModel.card("Squat")
+        assertEquals(setOf(squat.sets[1].id), squat.recordSetIds)
+    }
+
+    @Test
+    fun aWorkoutStillGoing_isNotLastTime() = runTest {
+        val unfinished = repository.startSession("full_body_a", "Full body A")
+        repository.addSet(unfinished, "Plank", 0f, 60)
+
+        val viewModel = newViewModel()
+        advanceUntilIdle()
+
+        assertNull(viewModel.card("Plank").lastAt)
+    }
+
+    @Test
+    fun theTimer_keepsItsStart_afterTheAppIsKilled() = runTest {
+        val savedState = SavedStateHandle(mapOf("routineId" to "full_body_a"))
+        clock = 1_000L
+        WorkoutSessionViewModel(repository, savedState, plan) { clock }
+        clock = 90_000L
+
+        val again = WorkoutSessionViewModel(repository, savedState, plan) { clock }
+
+        assertEquals(1_000L, again.uiState.value.startedAt)
     }
 }

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +23,7 @@ import edu.bu.reptrack.fakes.FakePlanRepository
 import edu.bu.reptrack.fakes.FakeWorkoutRepository
 import edu.bu.reptrack.ui.theme.RepTrackTheme
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -145,6 +147,38 @@ class WorkoutSessionTest {
         // Swapping the swap again tells the picker which routine exercise it stands for.
         composeRule.onNodeWithContentDescription("Swap Push-up for another exercise").performScrollTo().performClick()
         assertEquals("Push-up" to "Bench press", swapAsked)
+    }
+
+    @Test
+    fun lastTime_showsOnTheCard_oneTapLogsIt_andABetterSetIsANewBest() {
+        val past = runBlocking {
+            repository.startSession("full_body_a", "Full body A").also { id ->
+                repository.addSet(id, "Squat", 100f, 5)
+                repository.finishSession(id)
+            }
+        }
+        showSession()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("last_Squat").fetchSemanticsNodes().isNotEmpty() }
+
+        composeRule.onNodeWithTag("last_Squat").assertTextContains("100 kg × 5", substring = true)
+        // Empty boxes: the button says what it will log, and logs last time's set.
+        composeRule.onNodeWithText("Add 100 kg × 5").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(100f to 5), repository.allSets.filter { it.sessionId != past }.map { it.weightKg to it.reps })
+
+        composeRule.onNodeWithTag("weight_Squat").performScrollTo().performTextInput("110")
+        composeRule.onNodeWithTag("add_Squat").performScrollTo().performClick()
+
+        // 110 × 5 beats 100 × 5; the first set only matched it.
+        composeRule.onNodeWithTag("record_Squat_2", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("record_Squat_1", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun theHeader_showsTheWorkoutTime() {
+        showSession()
+
+        composeRule.onNodeWithTag("session_subtitle").assertTextContains("4 exercises · 0:0", substring = true)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package edu.bu.reptrack.data.workout
 
+import edu.bu.reptrack.domain.workout.LiftHistory
 import edu.bu.reptrack.domain.workout.LoggedSet
 import edu.bu.reptrack.domain.workout.SessionSummary
 import edu.bu.reptrack.domain.workout.WorkoutSession
@@ -31,4 +32,10 @@ interface WorkoutRepository {
 
     /** Finished sessions with totals, newest first, updating live. */
     fun observeHistory(): Flow<List<SessionSummary>>
+
+    /**
+     * For each of [exerciseNames], what was done in finished workouts: the last one and the best
+     * set. Names are matched ignoring case. A workout still going on is not counted.
+     */
+    suspend fun liftHistory(exerciseNames: List<String>): Map<String, LiftHistory>
 }

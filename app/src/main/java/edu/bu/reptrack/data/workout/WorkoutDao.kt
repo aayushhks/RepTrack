@@ -16,6 +16,16 @@ data class SessionSummaryRow(
     @ColumnInfo(name = "total_volume_kg") val totalVolumeKg: Double,
 )
 
+/** One set of a finished workout, with when that workout finished: what "last time" is built from. */
+data class FinishedSetRow(
+    @ColumnInfo(name = "session_id") val sessionId: Long,
+    @ColumnInfo(name = "finished_at") val finishedAt: Long,
+    @ColumnInfo(name = "exercise_name") val exerciseName: String,
+    @ColumnInfo(name = "set_number") val setNumber: Int,
+    @ColumnInfo(name = "weight_kg") val weightKg: Float,
+    val reps: Int,
+)
+
 /**
  * Raw database access. It is an abstract class, not an interface, so the multi-step
  * operations can be @Transaction functions: they either fully happen or not at all.
@@ -90,6 +100,15 @@ abstract class WorkoutDao {
             "ORDER BY s.finished_at DESC, s.id DESC",
     )
     abstract fun observeHistory(): Flow<List<SessionSummaryRow>>
+
+    /** Every set of these exercises in finished workouts. [lowerNames] are lowercase, so case is ignored. */
+    @Query(
+        "SELECT t.session_id, s.finished_at, t.exercise_name, t.set_number, t.weight_kg, t.reps " +
+            "FROM workout_sets t " +
+            "JOIN workout_sessions s ON s.id = t.session_id " +
+            "WHERE s.finished_at IS NOT NULL AND LOWER(t.exercise_name) IN (:lowerNames)",
+    )
+    abstract suspend fun finishedSetsOf(lowerNames: List<String>): List<FinishedSetRow>
 
     // ---- Multi-step operations (each runs as one transaction) ----
 

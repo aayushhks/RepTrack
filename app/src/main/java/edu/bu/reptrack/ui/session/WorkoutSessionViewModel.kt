@@ -13,7 +13,10 @@ import edu.bu.reptrack.data.workout.WorkoutRepository
 import edu.bu.reptrack.domain.units.UnitPrefs
 import edu.bu.reptrack.domain.units.Units
 import edu.bu.reptrack.domain.units.WeightUnit
+import edu.bu.reptrack.domain.workout.LiftHistory
+import edu.bu.reptrack.domain.workout.Lifts
 import edu.bu.reptrack.domain.workout.LoggedSet
+import edu.bu.reptrack.domain.workout.PastSet
 import edu.bu.reptrack.domain.workout.Rest
 import edu.bu.reptrack.domain.workout.SessionSwaps
 import edu.bu.reptrack.domain.workout.SetInput
@@ -33,8 +36,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -55,6 +59,16 @@ data class ExerciseUi(
     val repsInput: String = "",
     val weightError: Boolean = false,
     val repsError: Boolean = false,
+    /** When this exercise was last done, and its sets then. Null and empty: never done before. */
+    val lastAt: Long? = null,
+    val lastSets: List<PastSet> = emptyList(),
+    /** Last time's numbers for the next set, shown faintly in empty boxes and used if they stay empty. */
+    val weightHint: String = "",
+    val repsHint: String = "",
+    /** What "Add set" would log right now, from the boxes or the hints. Null: not a valid set yet. */
+    val nextSet: PastSet? = null,
+    /** Sets of this workout that beat the user's best for this exercise. */
+    val recordSetIds: Set<Long> = emptySet(),
 )
 
 /** The edit dialog for one set. */
@@ -75,6 +89,8 @@ data class RestTimerUi(val endsAt: Long, val totalMs: Long)
 /** Everything the workout screen needs to draw itself. */
 data class WorkoutSessionUiState(
     val routineName: String = "",
+    /** When the workout began, for the timer at the top. */
+    val startedAt: Long = 0L,
     val exercises: List<ExerciseUi> = emptyList(),
     val setCount: Int = 0,
     val totalVolumeKg: Float = 0f,
@@ -126,6 +142,9 @@ class WorkoutSessionViewModel(
 
     private val sessionId: StateFlow<Long?> = savedState.getStateFlow(KEY_SESSION_ID, null)
 
+    /** When the workout began. In [SavedStateHandle], so the timer carries on after the app is killed. */
+    private val startedAt: Long = savedState.get<Long>(KEY_STARTED_AT) ?: now().also { savedState[KEY_STARTED_AT] = it }
+
     /** Stops two quick taps from creating two sessions. */
     private val sessionLock = Mutex()
 
@@ -169,14 +188,35 @@ class WorkoutSessionViewModel(
     /** The routine with this workout's swaps in place of the exercises they replace. */
     private val routineWithSwaps = combine(routine, swaps) { routine, flat -> routine to SessionSwaps.decode(flat) }
 
+    /**
+     * What was done before for each exercise of this workout: last time's sets and the best set.
+     * Looked up again only when the exercises change, since finished workouts do not change meanwhile.
+     */
+    private val history: StateFlow<Map<String, LiftHistory>> = combine(routineWithSwaps, addedExercises) { (routine, swapped), added ->
+        (routine?.exercises.orEmpty() + swapped.values + added).distinctBy { it.lowercase() }
+    }
+        .distinctUntilChanged()
+        .mapLatest { names ->
+            try {
+                repository.liftHistory(names).mapKeys { it.key.lowercase() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // Without history the workout still works: just no "last time".
+                emptyMap()
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
     val uiState: StateFlow<WorkoutSessionUiState> = combine(
         combine(sets, local, rest, routineWithSwaps) { sets, local, rest, (routine, swapped) ->
             Inputs(sets, local, rest, routine, swapped)
         },
         targets,
         addedExercises,
-    ) { (sets, local, rest, routine, swapped), targets, added ->
-        buildState(sets, local, routine, swapped, targets, added).copy(rest = rest)
+        history,
+    ) { (sets, local, rest, routine, swapped), targets, added, history ->
+        buildState(sets, local, routine, swapped, targets, added, history).copy(rest = rest)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
@@ -187,6 +227,7 @@ class WorkoutSessionViewModel(
             SessionSwaps.decode(swaps.value),
             emptyMap(),
             addedExercises.value,
+            emptyMap(),
         ),
     )
 
@@ -221,7 +262,13 @@ class WorkoutSessionViewModel(
     /** Logs a set. The typed values stay in the boxes, since the next set is often the same. */
     fun addSet(exercise: String) {
         val draft = local.value.drafts[exercise] ?: defaultDraft(exercise)
-        val parsed = SetInput.parse(draft.weight, draft.reps, weightUnit.value)
+        // An empty box takes last time's number, which the screen shows faintly in it.
+        val card = uiState.value.exercises.firstOrNull { it.name == exercise }
+        val parsed = SetInput.parse(
+            draft.weight.ifBlank { card?.weightHint.orEmpty() },
+            draft.reps.ifBlank { card?.repsHint.orEmpty() },
+            weightUnit.value,
+        )
         if (parsed == null) {
             updateDraft(exercise) {
                 it.copy(weightError = SetInput.isWeightBad(it.weight, weightUnit.value), repsError = SetInput.isRepsBad(it.reps))
@@ -425,23 +472,38 @@ class WorkoutSessionViewModel(
         swapped: Map<String, String>,
         planned: Map<String, Float>,
         added: List<String>,
+        history: Map<String, LiftHistory>,
     ): WorkoutSessionUiState {
         val logged = sets.mapTo(HashSet()) { it.exerciseName }
         val fromRoutine = SessionSwaps.apply(routine?.exercises.orEmpty(), swapped, logged)
         val names = exercisesToShow((fromRoutine + added).distinctBy { it.lowercase() }, sets)
+        val unit = weightUnit.value
         val exercises = names.map { name ->
             val draft = local.drafts[name] ?: defaultDraft(name, planned)
+            val done = sets.filter { it.exerciseName == name }
+            val past = history[name.lowercase()]
+            val next = Lifts.nextFromLastTime(past, done.size)
+            val weightHint = next?.weightKg?.takeIf { it > 0f }?.let { Units.weightNumber(it, unit) }.orEmpty()
+            val repsHint = next?.reps?.toString().orEmpty()
             ExerciseUi(
                 name = name,
-                sets = sets.filter { it.exerciseName == name },
+                sets = done,
                 weightInput = draft.weight,
                 repsInput = draft.reps,
                 weightError = draft.weightError,
                 repsError = draft.repsError,
+                lastAt = past?.lastAt,
+                lastSets = past?.lastSets.orEmpty(),
+                weightHint = weightHint,
+                repsHint = repsHint,
+                nextSet = SetInput.parse(draft.weight.ifBlank { weightHint }, draft.reps.ifBlank { repsHint }, unit)
+                    ?.let { PastSet(it.weightKg, it.reps) },
+                recordSetIds = Lifts.recordSetIds(done, past?.bestE1rmKg),
             )
         }
         return WorkoutSessionUiState(
             routineName = routine?.name.orEmpty(),
+            startedAt = startedAt,
             exercises = exercises,
             setCount = sets.size,
             totalVolumeKg = totalVolumeKg(sets),
@@ -458,6 +520,7 @@ class WorkoutSessionViewModel(
         private const val KEY_REST_ENDS_AT = "rest_ends_at"
         private const val KEY_REST_TOTAL_MS = "rest_total_ms"
         private const val KEY_SWAPS = "swaps"
+        private const val KEY_STARTED_AT = "started_at"
 
         /** Used only if the routine id is unknown, which should not happen. */
         private const val FALLBACK_NAME = "Workout"
