@@ -1,6 +1,8 @@
 package edu.bu.reptrack.ui.plan
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -9,8 +11,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import edu.bu.reptrack.domain.exercise.Exercise
+import edu.bu.reptrack.domain.exercise.SwapSuggestion
+import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.ui.theme.RepTrackTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,9 +30,11 @@ class ExercisePickerScreenTest {
     private var picked: String? = null
     private var typed: String? = null
     private var typedWeight: String? = null
+    private var keep: Boolean? = null
 
-    private val dips = Exercise(3, "Dips", "", "Chest", listOf("Chest", "Triceps"), emptyList(), null)
     private val incline = Exercise(2, "Incline Bench Press", "", "Chest", listOf("Chest"), listOf("Barbell"), null)
+    private val dumbbellBench = SwapSuggestion("Dumbbell bench press", listOf("Chest", "Triceps"), listOf("Dumbbell", "Bench"))
+    private val pushUp = SwapSuggestion("Push-up", listOf("Chest", "Triceps"), emptyList())
 
     private fun show(state: ExercisePickerUiState, withWeight: Boolean = true) {
         composeRule.setContent {
@@ -38,6 +45,7 @@ class ExercisePickerScreenTest {
                     onQueryChange = { typed = it },
                     onPick = { picked = it },
                     onWeightChange = if (withWeight) ({ typedWeight = it }) else null,
+                    onKeepChange = { keep = it },
                 )
             }
         }
@@ -67,15 +75,53 @@ class ExercisePickerScreenTest {
     }
 
     @Test
-    fun swapping_showsTheSameMusclesFirst() {
-        show(ExercisePickerUiState(isLoading = false, routineName = "Upper body", replacing = "Bench press", sameMuscles = listOf(dips), results = listOf(incline)))
+    fun swapping_showsTheSuggestionsFirst_withWhyTheyFit() {
+        show(
+            ExercisePickerUiState(
+                isLoading = false,
+                routineName = "Upper body",
+                replacing = "Bench press",
+                suggestions = listOf(dumbbellBench, pushUp),
+                results = listOf(incline),
+            ),
+        )
 
         composeRule.onNodeWithTag("picker_title").assertTextEquals("Swap Bench press")
-        composeRule.onNodeWithText("Same muscles", ignoreCase = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Suggested for the gym", ignoreCase = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Chest, Triceps · Dumbbell, Bench").assertIsDisplayed()
         composeRule.onNodeWithText("Chest, Triceps · Bodyweight").assertIsDisplayed()
-        composeRule.onNodeWithTag("picker_exercise_3").performClick()
+        // Only a swap during a workout can be kept for next time.
+        composeRule.onNodeWithTag("picker_keep").assertDoesNotExist()
+        composeRule.onNodeWithTag("picker_suggestion_1").performClick()
 
-        assertEquals("Dips", picked)
+        assertEquals("Push-up", picked)
+    }
+
+    @Test
+    fun atHome_saysSo() {
+        show(ExercisePickerUiState(isLoading = false, replacing = "Push-up", suggestions = listOf(pushUp.copy(name = "Knee push-up")), place = TrainingPlace.HOME))
+
+        composeRule.onNodeWithText("Suggested for home", ignoreCase = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun duringAWorkout_keepForNextTime_isOffUntilTicked() {
+        show(ExercisePickerUiState(isLoading = false, routineName = "Upper body", replacing = "Bench press", suggestions = listOf(pushUp), canKeep = true))
+
+        composeRule.onNodeWithTag("picker_keep").assertIsOff()
+        composeRule.onNodeWithText("Only for this workout").assertIsDisplayed()
+        composeRule.onNodeWithTag("picker_keep").performClick()
+
+        assertEquals(true, keep)
+        assertNull(picked)
+    }
+
+    @Test
+    fun duringAWorkout_keepTicked_saysWhichRoutineChanges() {
+        show(ExercisePickerUiState(isLoading = false, routineName = "Upper body", replacing = "Bench press", canKeep = true, keep = true))
+
+        composeRule.onNodeWithTag("picker_keep").assertIsOn()
+        composeRule.onNodeWithText("Also changes Upper body").assertIsDisplayed()
     }
 
     @Test

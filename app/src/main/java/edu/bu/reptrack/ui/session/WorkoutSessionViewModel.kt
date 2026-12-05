@@ -15,6 +15,7 @@ import edu.bu.reptrack.domain.units.Units
 import edu.bu.reptrack.domain.units.WeightUnit
 import edu.bu.reptrack.domain.workout.LoggedSet
 import edu.bu.reptrack.domain.workout.Rest
+import edu.bu.reptrack.domain.workout.SessionSwaps
 import edu.bu.reptrack.domain.workout.SetInput
 import edu.bu.reptrack.domain.workout.StarterRoutines
 import edu.bu.reptrack.domain.workout.WorkoutTemplate
@@ -162,19 +163,40 @@ class WorkoutSessionViewModel(
         .catch { emit(emptyMap()) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
+    // Exercises swapped for this workout only. Kept in SavedStateHandle too, so they survive the app being killed.
+    private val swaps = savedState.getStateFlow<ArrayList<String>>(KEY_SWAPS, arrayListOf())
+
+    /** The routine with this workout's swaps in place of the exercises they replace. */
+    private val routineWithSwaps = combine(routine, swaps) { routine, flat -> routine to SessionSwaps.decode(flat) }
+
     val uiState: StateFlow<WorkoutSessionUiState> = combine(
-        combine(sets, local, rest, routine) { sets, local, rest, routine -> Quad(sets, local, rest, routine) },
+        combine(sets, local, rest, routineWithSwaps) { sets, local, rest, (routine, swapped) ->
+            Inputs(sets, local, rest, routine, swapped)
+        },
         targets,
         addedExercises,
-    ) { (sets, local, rest, routine), targets, added ->
-        buildState(sets, local, routine, targets, added).copy(rest = rest)
+    ) { (sets, local, rest, routine, swapped), targets, added ->
+        buildState(sets, local, routine, swapped, targets, added).copy(rest = rest)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
-        initialValue = buildState(emptyList(), LocalState(), routine.value, emptyMap(), addedExercises.value),
+        initialValue = buildState(
+            emptyList(),
+            LocalState(),
+            routine.value,
+            SessionSwaps.decode(swaps.value),
+            emptyMap(),
+            addedExercises.value,
+        ),
     )
 
-    private data class Quad(val sets: List<LoggedSet>, val local: LocalState, val rest: RestTimerUi?, val routine: WorkoutTemplate?)
+    private data class Inputs(
+        val sets: List<LoggedSet>,
+        val local: LocalState,
+        val rest: RestTimerUi?,
+        val routine: WorkoutTemplate?,
+        val swapped: Map<String, String>,
+    )
 
     /** Adds an exercise to this workout, after the ones already there. Does nothing if it is already in it. */
     fun addExercise(name: String) {
@@ -211,6 +233,38 @@ class WorkoutSessionViewModel(
             val id = ensureSession()
             repository.addSet(id, exercise, parsed.weightKg, parsed.reps)
         }
+    }
+
+    // ---- Swapping an exercise ----
+
+    /**
+     * Does [to] instead of [from] for this workout only. Sets already logged for [from] stay,
+     * with its card. "Keep for next time" in the picker changes the routine itself as well.
+     */
+    fun swapExercise(from: String, to: String) {
+        val shown = uiState.value.exercises.map { it.name }
+        val added = addedExercises.value
+        val fromRoutine = routine.value?.exercises.orEmpty().contains(SessionSwaps.originalOf(currentSwaps(), from))
+        if (!fromRoutine && added.any { it.equals(from, ignoreCase = true) }) {
+            // An exercise added during the workout is not in the routine, so it is swapped in that list.
+            val name = to.trim()
+            if (name.isEmpty() || shown.any { it.equals(name, ignoreCase = true) }) return
+            savedState[KEY_ADDED] = ArrayList(added.map { if (it.equals(from, ignoreCase = true)) name else it })
+            return
+        }
+        savedState[KEY_SWAPS] = SessionSwaps.encode(SessionSwaps.record(currentSwaps(), from, to, shown))
+    }
+
+    /** The routine's own exercise that [name] stands in for this workout, or [name] itself. */
+    fun routineExerciseFor(name: String): String = SessionSwaps.originalOf(currentSwaps(), name)
+
+    /**
+     * This workout's swaps, without those for exercises the routine no longer has: after "Keep for
+     * next time" the routine itself holds the new exercise, so the swap is not needed any more.
+     */
+    private fun currentSwaps(): Map<String, String> {
+        val exercises = routine.value?.exercises.orEmpty()
+        return SessionSwaps.decode(swaps.value).filterKeys { it in exercises }
     }
 
     // ---- Edit dialog ----
@@ -368,10 +422,13 @@ class WorkoutSessionViewModel(
         sets: List<LoggedSet>,
         local: LocalState,
         routine: WorkoutTemplate?,
+        swapped: Map<String, String>,
         planned: Map<String, Float>,
         added: List<String>,
     ): WorkoutSessionUiState {
-        val names = exercisesToShow((routine?.exercises.orEmpty() + added).distinctBy { it.lowercase() }, sets)
+        val logged = sets.mapTo(HashSet()) { it.exerciseName }
+        val fromRoutine = SessionSwaps.apply(routine?.exercises.orEmpty(), swapped, logged)
+        val names = exercisesToShow((fromRoutine + added).distinctBy { it.lowercase() }, sets)
         val exercises = names.map { name ->
             val draft = local.drafts[name] ?: defaultDraft(name, planned)
             ExerciseUi(
@@ -400,6 +457,7 @@ class WorkoutSessionViewModel(
         private const val KEY_ADDED = "added_exercises"
         private const val KEY_REST_ENDS_AT = "rest_ends_at"
         private const val KEY_REST_TOTAL_MS = "rest_total_ms"
+        private const val KEY_SWAPS = "swaps"
 
         /** Used only if the routine id is unknown, which should not happen. */
         private const val FALLBACK_NAME = "Workout"
