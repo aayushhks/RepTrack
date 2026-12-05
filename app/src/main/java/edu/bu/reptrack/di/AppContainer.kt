@@ -35,6 +35,8 @@ import edu.bu.reptrack.data.profile.profileDataStore
 import edu.bu.reptrack.data.run.RoomRunRepository
 import edu.bu.reptrack.data.run.RunRecorder
 import edu.bu.reptrack.data.run.RunRepository
+import edu.bu.reptrack.data.watch.DataLayerWatchSync
+import edu.bu.reptrack.data.watch.WatchSync
 import edu.bu.reptrack.data.weight.RoomWeightRepository
 import edu.bu.reptrack.data.weight.WeightRepository
 import edu.bu.reptrack.data.workout.RoomWorkoutRepository
@@ -122,6 +124,12 @@ class AppContainer(context: Context) {
         )
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { trigger.run() }
     }
+
+    /** Shows the workout going on now on a paired Wear OS watch. Does nothing without one. */
+    val watchSync: WatchSync = DataLayerWatchSync(
+        context = appContext,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
 
     /** Draws a run as a story picture, with a map from OpenFreeMap behind the route. */
     val storyImageMaker: StoryImageMaker = AndroidStoryImageMaker(appContext)

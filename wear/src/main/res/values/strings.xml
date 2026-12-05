@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">RepTrack</string>
+    <string name="no_workout">Start a workout on your phone and it shows here.</string>
+    <string name="no_exercise">Add an exercise on your phone</string>
+    <!-- Example: "Set 3 done" -->
+    <string name="sets_done">Set %1$d done</string>
+    <string name="no_sets_yet">No sets yet</string>
+    <!-- Example: "60 kg × 8" -->
+    <string name="set_value">%1$s %2$s × %3$d</string>
+    <!-- A bodyweight set. Example: "15 reps" -->
+    <string name="set_bodyweight">%1$d reps</string>
+    <string name="rest">Rest</string>
+    <string name="rest_over">Rest over</string>
+    <string name="skip_rest">Skip rest</string>
+    <!-- Example: "Up next: Bench press" -->
+    <string name="up_next">Up next: %1$s</string>
+    <!-- Example: "12:07 · 5 sets" -->
+    <string name="workout_totals">%1$s · %2$d sets</string>
+    <!-- Example: "128 bpm" -->
+    <string name="heart_rate">%1$d bpm</string>
+    <string name="heart_rate_none">-- bpm</string>
+    <!-- Read by TalkBack. Example: "Heart rate 128 beats per minute" -->
+    <string name="heart_rate_spoken">Heart rate %1$d beats per minute</string>
+    <string name="heart_rate_none_spoken">No heart rate yet</string>
+    <string name="heart_rate_permission">Allow heart rate</string>
+</resources>

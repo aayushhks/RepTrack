@@ -22,3 +22,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "RepTrack"
 include(":app")
+// The Wear OS companion app.
+include(":wear")
