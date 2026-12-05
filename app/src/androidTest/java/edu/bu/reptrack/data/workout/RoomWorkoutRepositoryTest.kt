@@ -192,4 +192,29 @@ class RoomWorkoutRepositoryTest {
     fun observingAMissingSession_givesNull() = runTest {
         assertNull(repository.observeSession(sessionId = 12345L).first())
     }
+
+    @Test
+    fun liftHistory_isTheLastFinishedWorkout_andTheBestSet_ignoringCase() = runTest {
+        time = 1_000L
+        val older = repository.startSession("full_body_a", "Full body A")
+        addSet(older, "Squat", 100f, 5)
+        repository.finishSession(older)
+        time = 2_000L
+        val newer = repository.startSession("full_body_a", "Full body A")
+        addSet(newer, "squat", 90f, 8)
+        addSet(newer, "squat", 85f, 8)
+        repository.finishSession(newer)
+        val newerFinishedAt = time
+        // Still going on, so it is not "last time".
+        val current = repository.startSession("full_body_a", "Full body A")
+        addSet(current, "Squat", 120f, 5)
+
+        val history = repository.liftHistory(listOf("Squat", "Plank")).getValue("Squat")
+
+        assertEquals(newerFinishedAt, history.lastAt)
+        assertEquals(listOf(90f to 8, 85f to 8), history.lastSets.map { it.weightKg to it.reps })
+        // 100 × 5 (about 116.7) beats 90 × 8 (114).
+        assertEquals(100f * (1f + 5 / 30f), history.bestE1rmKg!!, 0.01f)
+        assertNull(repository.liftHistory(listOf("Plank")).getValue("Plank").lastAt)
+    }
 }

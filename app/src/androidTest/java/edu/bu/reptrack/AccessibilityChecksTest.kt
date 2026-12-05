@@ -37,6 +37,7 @@ import edu.bu.reptrack.domain.run.RunSummary
 import edu.bu.reptrack.domain.settings.ThemeMode
 import edu.bu.reptrack.domain.weight.WeightEntry
 import edu.bu.reptrack.domain.workout.LoggedSet
+import edu.bu.reptrack.domain.workout.PastSet
 import edu.bu.reptrack.domain.workout.PlanDay
 import edu.bu.reptrack.domain.workout.PlanDayStatus
 import edu.bu.reptrack.domain.workout.SessionSummary
@@ -244,7 +245,28 @@ class AccessibilityChecksTest {
         WorkoutSessionScreen(
             state = WorkoutSessionUiState(
                 routineName = "Full body A",
-                exercises = listOf(ExerciseUi("Squat", sets, weightInput = "60", repsInput = "10"), ExerciseUi("Bench press")),
+                startedAt = System.currentTimeMillis() - 754_000,
+                exercises = listOf(
+                    // Last time, a new best on set 2, and faint hints in the empty boxes of the next card.
+                    ExerciseUi(
+                        "Squat",
+                        sets,
+                        weightInput = "60",
+                        repsInput = "10",
+                        lastAt = 0,
+                        lastSets = listOf(PastSet(57.5f, 10), PastSet(57.5f, 8)),
+                        nextSet = PastSet(60f, 10),
+                        recordSetIds = setOf(2L),
+                    ),
+                    ExerciseUi(
+                        "Bench press",
+                        lastAt = 0,
+                        lastSets = listOf(PastSet(40f, 8)),
+                        weightHint = "40",
+                        repsHint = "8",
+                        nextSet = PastSet(40f, 8),
+                    ),
+                ),
                 setCount = 2,
                 totalVolumeKg = 1200f,
                 rest = RestTimerUi(endsAt = System.currentTimeMillis() + 60_000, totalMs = 90_000),

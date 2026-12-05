@@ -70,7 +70,10 @@ import edu.bu.reptrack.ui.units.liftWeightErrorText
 import edu.bu.reptrack.ui.units.weightLabel
 import edu.bu.reptrack.ui.units.weightNumber
 import edu.bu.reptrack.domain.workout.LoggedSet
+import edu.bu.reptrack.domain.workout.PastSet
 import edu.bu.reptrack.domain.workout.Rest
+import edu.bu.reptrack.domain.workout.WorkoutClock
+import edu.bu.reptrack.ui.progress.formatWorkoutDate
 import edu.bu.reptrack.ui.components.ErrorCard
 import edu.bu.reptrack.ui.components.VoltCard
 import edu.bu.reptrack.ui.components.readableWidth
@@ -211,11 +214,7 @@ fun WorkoutSessionScreen(
                     style = MaterialTheme.typography.headlineLarge,
                     modifier = Modifier.semantics { heading() },
                 )
-                Text(
-                    text = pluralStringResource(R.plurals.exercise_count, state.exercises.size, state.exercises.size),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                SessionSubtitle(exerciseCount = state.exercises.size, startedAt = state.startedAt)
                 ExerciseProgress(exercises = state.exercises)
             }
             state.exercises.forEach { exercise ->
@@ -347,7 +346,12 @@ private fun ExerciseCard(
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
-    val addLabel = stringResource(R.string.session_add_set_for, exercise.name)
+    val next = exercise.nextSet?.let { pastSetText(it) }
+    val addLabel = if (next != null) {
+        stringResource(R.string.session_add_this_for, next, exercise.name)
+    } else {
+        stringResource(R.string.session_add_set_for, exercise.name)
+    }
 
     VoltCard(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -376,10 +380,29 @@ private fun ExerciseCard(
             }
         }
 
+        val lastAt = exercise.lastAt
+        if (lastAt != null && exercise.lastSets.isNotEmpty()) {
+            Text(
+                text = stringResource(
+                    R.string.session_last_time,
+                    formatWorkoutDate(lastAt),
+                    exercise.lastSets.map { pastSetText(it) }.joinToString(", "),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("last_${exercise.name}"),
+            )
+        }
+
         if (exercise.sets.isNotEmpty()) {
             Column {
                 exercise.sets.forEach { set ->
-                    SetRow(set = set, exerciseName = exercise.name, onClick = { onEditSet(set) })
+                    SetRow(
+                        set = set,
+                        exerciseName = exercise.name,
+                        isRecord = set.id in exercise.recordSetIds,
+                        onClick = { onEditSet(set) },
+                    )
                 }
             }
         }
@@ -389,6 +412,8 @@ private fun ExerciseCard(
                 value = exercise.weightInput,
                 onValueChange = onWeightChange,
                 label = { Text(stringResource(R.string.session_weight)) },
+                // Last time's number, faint, until the user types. Left empty, it is the one logged.
+                placeholder = hint(exercise.weightHint),
                 suffix = { Text(weightLabel()) },
                 isError = exercise.weightError,
                 singleLine = true,
@@ -403,6 +428,7 @@ private fun ExerciseCard(
                 value = exercise.repsInput,
                 onValueChange = onRepsChange,
                 label = { Text(stringResource(R.string.session_reps)) },
+                placeholder = hint(exercise.repsHint),
                 isError = exercise.repsError,
                 singleLine = true,
                 textStyle = statStyle(24.sp),
@@ -434,14 +460,66 @@ private fun ExerciseCard(
         ) {
             Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.size(8.dp))
-            Text(stringResource(R.string.session_add_set))
+            // Says what will be logged, so one tap with empty boxes is not a surprise.
+            Text(if (next != null) stringResource(R.string.session_add_this, next) else stringResource(R.string.session_add_set))
         }
     }
 }
 
+/** A faint number in an empty box, or nothing when there is no hint. */
+private fun hint(text: String): (@Composable () -> Unit)? {
+    if (text.isEmpty()) return null
+    return { Text(text, style = statStyle(24.sp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+}
+
+/** "60 kg × 8", or "8 reps" for bodyweight. */
+@Composable
+private fun pastSetText(set: PastSet): String =
+    if (set.weightKg == 0f) {
+        stringResource(R.string.session_set_bodyweight, set.reps)
+    } else {
+        stringResource(R.string.session_set_value, weightNumber(set.weightKg) + " " + weightLabel(), set.reps)
+    }
+
+/**
+ * "4 exercises · 12:07": how many exercises, and how long the workout has run. The time counts
+ * up from the start the ViewModel keeps, so it stays right after rotation or the app being killed.
+ */
+@Composable
+private fun SessionSubtitle(exerciseCount: Int, startedAt: Long) {
+    val exercises = pluralStringResource(R.plurals.exercise_count, exerciseCount, exerciseCount)
+    if (startedAt <= 0L) {
+        // No start time (previews): just the count.
+        Text(
+            text = exercises,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("session_subtitle"),
+        )
+        return
+    }
+    val elapsedMs by produceState(System.currentTimeMillis() - startedAt, startedAt) {
+        while (true) {
+            value = System.currentTimeMillis() - startedAt
+            delay(1_000L - (value % 1_000L).coerceAtLeast(0L))
+        }
+    }
+    val time = WorkoutClock.format(elapsedMs)
+    // TalkBack says "4 exercises, workout time 12:07" instead of reading out the dot.
+    val spoken = exercises + ", " + stringResource(R.string.session_timer, time)
+    Text(
+        text = stringResource(R.string.session_subtitle, exercises, time),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .semantics { contentDescription = spoken }
+            .testTag("session_subtitle"),
+    )
+}
+
 /** One logged set: a lime check, the set number, the numbers big. The whole row opens the edit dialog. */
 @Composable
-private fun SetRow(set: LoggedSet, exerciseName: String, onClick: () -> Unit) {
+private fun SetRow(set: LoggedSet, exerciseName: String, isRecord: Boolean, onClick: () -> Unit) {
     val editLabel = stringResource(R.string.session_edit_set, set.setNumber)
     Row(
         modifier = Modifier
@@ -471,6 +549,26 @@ private fun SetRow(set: LoggedSet, exerciseName: String, onClick: () -> Unit) {
             style = statStyle(24.sp),
             modifier = Modifier.weight(1f),
         )
+        if (isRecord) {
+            // A trophy and the words, so the record is not shown by color alone.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.testTag("record_${exerciseName}_${set.setNumber}"),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_trophy),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = stringResource(R.string.session_new_best),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
         Text(
             text = stringResource(R.string.session_edit),
             style = MaterialTheme.typography.labelLarge,
