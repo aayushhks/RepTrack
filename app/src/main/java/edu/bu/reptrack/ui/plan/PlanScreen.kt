@@ -33,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,6 +59,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.bu.reptrack.R
@@ -132,18 +135,29 @@ fun PlanScreen(
     onSetDayRoutine: (day: DayOfWeek, routineId: String?) -> Unit = { _, _ -> },
     onUseSuggestedPlan: () -> Unit = {},
 ) {
-    // Which dialog is open: "scratch", "new", "rename:<id>", "delete:<id>" or "suggested". Kept on rotation.
+    // Which dialog is open: "new", "rename:<id>", "delete:<id>", "suggested" or "switch:<DAY>". Kept on rotation.
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
+    val defaultWorkoutName = stringResource(R.string.plan_default_workout)
     PlanDialog(
         dialog = dialog,
         routines = state.routines,
         onDismiss = { dialog = null },
-        onStartFromScratch = { name -> dialog = null; onStartFromScratch(name) },
         onAddRoutine = { name -> dialog = null; onAddRoutine(name) },
         onRenameRoutine = { id, name -> dialog = null; onRenameRoutine(id, name) },
         onDeleteRoutine = { id -> dialog = null; onDeleteRoutine(id) },
         onUseSuggestedPlan = { dialog = null; onUseSuggestedPlan() },
     )
+    val switching = dialog?.takeIf { it.startsWith("switch:") }
+        ?.let { name -> DayOfWeek.entries.firstOrNull { it.name == name.removePrefix("switch:") } }
+    if (switching != null) {
+        WorkoutSwitchPage(
+            dayName = switching.getDisplayName(TextStyle.FULL, Locale.getDefault()),
+            routines = state.routines,
+            currentId = state.schedule[switching],
+            onPick = { routineId -> dialog = null; onSetDayRoutine(switching, routineId) },
+            onClose = { dialog = null },
+        )
+    }
 
     Column(
         modifier = modifier
@@ -166,12 +180,9 @@ fun PlanScreen(
                     modifier = Modifier.semantics { heading() },
                 )
                 if (!state.isLoading) {
+                    val planName = if (state.isCustom) stringResource(R.string.plan_my_plan) else stringResource(state.plan.type.labelRes())
                     Text(
-                        text = stringResource(
-                            R.string.plan_summary,
-                            if (state.isCustom) stringResource(R.string.plan_my_plan) else stringResource(state.plan.type.labelRes()),
-                            state.trainingDays.size,
-                        ),
+                        text = if (state.trainingDays.isEmpty()) planName else stringResource(R.string.plan_summary, planName, state.trainingDays.size),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -199,6 +210,13 @@ fun PlanScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 // One list: this week's dates and how each day went, and what each day is set to.
+                if (state.schedule.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.plan_blank_week),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.testTag("plan_blank_week"),
+                    )
+                }
                 VoltCard(contentPadding = 6.dp, modifier = Modifier.testTag("plan_schedule")) {
                     state.week.forEach { day ->
                         OwnWeekDayRow(
@@ -206,7 +224,8 @@ fun PlanScreen(
                             routineId = state.schedule[day.date.dayOfWeek],
                             routines = state.routines,
                             onOpenRoutine = onOpenRoutine,
-                            onPick = { routineId -> onSetDayRoutine(day.date.dayOfWeek, routineId) },
+                            onSwitch = { dialog = "switch:${day.date.dayOfWeek.name}" },
+                            onRest = { onSetDayRoutine(day.date.dayOfWeek, null) },
                         )
                     }
                 }
@@ -302,7 +321,7 @@ fun PlanScreen(
             } else {
                 MakeItYourOwnCard(
                     onStartFromSuggested = onStartFromSuggested,
-                    onStartFromScratch = { dialog = "scratch" },
+                    onStartFromScratch = { onStartFromScratch(defaultWorkoutName) },
                 )
             }
         }
@@ -311,8 +330,8 @@ fun PlanScreen(
 
 /**
  * On the user's own plan, one day of this week: its date, its routine and how it went. Tap for a
- * menu to open the routine, give the day another routine, or make it a rest day. The change
- * holds for that day every week.
+ * menu to open the routine, switch to another one (a page with all their workouts and a search),
+ * or make the day a rest day. The change holds for that day every week.
  */
 @Composable
 private fun OwnWeekDayRow(
@@ -320,7 +339,8 @@ private fun OwnWeekDayRow(
     routineId: String?,
     routines: List<WorkoutTemplate>,
     onOpenRoutine: (String) -> Unit,
-    onPick: (String?) -> Unit,
+    onSwitch: () -> Unit,
+    onRest: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val dayOfWeek = day.date.dayOfWeek
@@ -340,30 +360,144 @@ private fun OwnWeekDayRow(
                     onClick = { open = false; onOpenRoutine(routine.id) },
                     modifier = Modifier.testTag("plan_open_${dayOfWeek.name.lowercase()}"),
                 )
-                HorizontalDivider()
-            }
-            routines.forEach { choice ->
-                DropdownMenuItem(
-                    text = { Text(choice.name) },
-                    onClick = { open = false; onPick(choice.id) },
-                    trailingIcon = if (choice.id == routineId) {
-                        { Icon(painterResource(R.drawable.ic_check), contentDescription = stringResource(R.string.plan_current)) }
-                    } else {
-                        null
-                    },
-                    modifier = Modifier.testTag("plan_pick_${choice.id}"),
-                )
             }
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.plan_day_off)) },
-                onClick = { open = false; onPick(null) },
-                trailingIcon = if (routine == null) {
-                    { Icon(painterResource(R.drawable.ic_check), contentDescription = stringResource(R.string.plan_current)) }
-                } else {
-                    null
-                },
-                modifier = Modifier.testTag("plan_pick_rest"),
+                text = { Text(stringResource(R.string.plan_switch_workout)) },
+                onClick = { open = false; onSwitch() },
+                modifier = Modifier.testTag("plan_switch_${dayOfWeek.name.lowercase()}"),
             )
+            if (routine != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.plan_make_rest)) },
+                    onClick = { open = false; onRest() },
+                    modifier = Modifier.testTag("plan_pick_rest"),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * A page to pick the workout for one day: every workout the user has, with a search box on top.
+ * Picking one closes the page. Rest day is the first choice.
+ */
+@Composable
+private fun WorkoutSwitchPage(
+    dayName: String,
+    routines: List<WorkoutTemplate>,
+    currentId: String?,
+    onPick: (String?) -> Unit,
+    onClose: () -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val shown = routines.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("plan_switch_page"),
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .readableWidth()
+                        .padding(start = 8.dp, end = 20.dp, top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onClose, modifier = Modifier.testTag("plan_switch_close")) {
+                        Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.plan_switch_close))
+                    }
+                    Text(
+                        text = stringResource(R.string.plan_switch_title, dayName),
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .semantics { heading() },
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .readableWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = { Text(stringResource(R.string.plan_switch_search)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("plan_switch_search"),
+                    )
+                    if (query.isBlank()) {
+                        SwitchChoice(
+                            title = stringResource(R.string.plan_day_off),
+                            subtitle = null,
+                            current = currentId == null,
+                            onClick = { onPick(null) },
+                            tag = "plan_pick_rest",
+                        )
+                    }
+                    shown.forEach { routine ->
+                        SwitchChoice(
+                            title = routine.name,
+                            subtitle = stringResource(R.string.workouts_exercise_count, routine.exercises.size),
+                            current = routine.id == currentId,
+                            onClick = { onPick(routine.id) },
+                            tag = "plan_pick_${routine.id}",
+                        )
+                    }
+                    if (shown.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.plan_switch_none),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("plan_switch_none"),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One workout in the switch page. The one the day has now carries a check. */
+@Composable
+private fun SwitchChoice(title: String, subtitle: String?, current: Boolean, onClick: () -> Unit, tag: String) {
+    VoltCard(
+        contentPadding = 14.dp,
+        modifier = Modifier
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 56.dp)
+            .testTag(tag),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (current) {
+                Icon(
+                    painterResource(R.drawable.ic_check),
+                    contentDescription = stringResource(R.string.plan_current),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
     }
 }
@@ -429,7 +563,6 @@ private fun PlanDialog(
     dialog: String?,
     routines: List<WorkoutTemplate>,
     onDismiss: () -> Unit,
-    onStartFromScratch: (String) -> Unit,
     onAddRoutine: (String) -> Unit,
     onRenameRoutine: (String, String) -> Unit,
     onDeleteRoutine: (String) -> Unit,
@@ -437,13 +570,6 @@ private fun PlanDialog(
 ) {
     when {
         dialog == null -> Unit
-        dialog == "scratch" -> RoutineNameDialog(
-            title = stringResource(R.string.plan_first_routine_title),
-            initial = "",
-            confirmLabel = stringResource(R.string.plan_create),
-            onConfirm = onStartFromScratch,
-            onDismiss = onDismiss,
-        )
         dialog == "new" -> RoutineNameDialog(
             title = stringResource(R.string.plan_new_routine),
             initial = "",
@@ -485,7 +611,7 @@ private fun PlanDialog(
 
 /** Asks for a routine name. Save stays off until there is one. */
 @Composable
-private fun RoutineNameDialog(
+internal fun RoutineNameDialog(
     title: String,
     initial: String,
     confirmLabel: String,

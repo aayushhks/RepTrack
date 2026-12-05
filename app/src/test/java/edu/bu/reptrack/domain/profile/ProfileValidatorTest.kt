@@ -42,18 +42,23 @@ class ProfileValidatorTest {
 
     @Test
     fun toProfile_withValidFields_buildsProfile() {
-        val profile = ProfileValidator.toProfile("178", "82.5", "76", FitnessGoal.BUILD_MUSCLE, TrainingPlace.HOME)
+        val profile = ProfileValidator.toProfile("178", "82.5", "76", FitnessGoal.BUILD_MUSCLE, TrainingPlace.HOME, Gender.FEMALE)
 
         assertEquals(
-            UserProfile(178f, 82.5f, 76f, FitnessGoal.BUILD_MUSCLE, TrainingPlace.HOME),
+            UserProfile(178f, 82.5f, 76f, FitnessGoal.BUILD_MUSCLE, TrainingPlace.HOME, Gender.FEMALE),
             profile,
         )
     }
 
     @Test
     fun toProfile_withAnyBadField_returnsNull() {
-        assertNull(ProfileValidator.toProfile("", "82", "76", FitnessGoal.STAY_FIT, TrainingPlace.GYM))
-        assertNull(ProfileValidator.toProfile("178", "20", "76", FitnessGoal.STAY_FIT, TrainingPlace.GYM))
-        assertNull(ProfileValidator.toProfile("178", "82", "400", FitnessGoal.STAY_FIT, TrainingPlace.GYM))
+        assertNull(ProfileValidator.toProfile("", "82", "76", FitnessGoal.STAY_FIT, TrainingPlace.GYM, Gender.MALE))
+        assertNull(ProfileValidator.toProfile("178", "20", "76", FitnessGoal.STAY_FIT, TrainingPlace.GYM, Gender.MALE))
+        assertNull(ProfileValidator.toProfile("178", "82", "400", FitnessGoal.STAY_FIT, TrainingPlace.GYM, Gender.MALE))
+    }
+
+    @Test
+    fun toProfile_withoutAGender_returnsNull() {
+        assertNull(ProfileValidator.toProfile("178", "82", "76", FitnessGoal.STAY_FIT, TrainingPlace.GYM, null))
     }
 }

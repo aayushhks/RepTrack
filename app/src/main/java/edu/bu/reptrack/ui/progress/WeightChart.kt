@@ -28,7 +28,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import edu.bu.reptrack.R
-import edu.bu.reptrack.domain.profile.formatKg
+import edu.bu.reptrack.ui.units.weightText
 import edu.bu.reptrack.domain.weight.ChartPoint
 import edu.bu.reptrack.domain.weight.WeightChartData
 
@@ -64,8 +64,8 @@ fun WeightTrendChart(
                     .clearAndSetSemantics {},
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                AxisLabel(stringResource(R.string.weight_kg, formatKg(chart.topKg)))
-                AxisLabel(stringResource(R.string.weight_kg, formatKg(chart.bottomKg)))
+                AxisLabel(weightText(chart.topKg))
+                AxisLabel(weightText(chart.bottomKg))
             }
             Canvas(
                 modifier = Modifier

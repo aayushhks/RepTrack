@@ -36,6 +36,7 @@ class ProgressScreenTest {
     private var deleteConfirmed = false
     private var retried = false
     private var openedRun: Long? = null
+    private var openedWorkout: Long? = null
 
     private fun show(state: ProgressUiState) {
         composeRule.setContent {
@@ -53,6 +54,7 @@ class ProgressScreenTest {
                     onRetry = { retried = true },
                     onDismissMessage = {},
                     onOpenRun = { openedRun = it },
+                    onOpenWorkout = { openedWorkout = it },
                 )
             }
         }
@@ -70,7 +72,7 @@ class ProgressScreenTest {
     fun noHistory_offersToStartAWorkout() {
         show(ProgressUiState(isLoading = false))
 
-        composeRule.onNodeWithText("No workouts yet").assertIsDisplayed()
+        composeRule.onNodeWithText("No sessions yet").assertIsDisplayed()
         composeRule.onNodeWithText("Start a workout").performClick()
 
         assertTrue(startClicked)
@@ -88,7 +90,7 @@ class ProgressScreenTest {
 
         composeRule.onNodeWithText("Upper body").assertIsDisplayed()
         composeRule.onNodeWithText("52 min").assertIsDisplayed()
-        composeRule.onNodeWithTag("history_stats_7").assertTextEquals("2 exercises, 3 sets, 1200 kg volume")
+        composeRule.onNodeWithTag("history_stats_7").assertTextEquals("2 exercises, 3 sets")
     }
 
     @Test
@@ -100,6 +102,16 @@ class ProgressScreenTest {
         composeRule.onNodeWithText("Run").assertIsDisplayed()
         composeRule.onNodeWithText("26:00").assertIsDisplayed()
         composeRule.onNodeWithTag("run_stats_4", useUnmergedTree = true).assertTextEquals("5.02 km, 5:11 /km pace, 410 kcal")
+    }
+
+    @Test
+    fun tappingAWorkout_opensWhatWasDoneInIt() {
+        val summary = SessionSummary(WorkoutSession(7, "upper", "Upper body", 0, 40 * 60_000L), 2, 5, 1200f)
+        show(ProgressUiState(isLoading = false, items = listOf(HistoryItem.Workout(summary))))
+
+        composeRule.onNodeWithTag("history_7").performClick()
+
+        assertEquals(7L, openedWorkout)
     }
 
     @Test

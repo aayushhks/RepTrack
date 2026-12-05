@@ -65,6 +65,48 @@ class ExercisePickerViewModelTest {
     }
 
     @Test
+    fun pick_withAWeight_savesItAsThePlannedWeight() = runTest {
+        val viewModel = open()
+        viewModel.onWeightChange("42.5")
+
+        viewModel.pick("Pull-Ups")
+
+        assertEquals(42.5f, plan.targets.value.getValue("upper").getValue("Pull-Ups"))
+    }
+
+    @Test
+    fun pick_withoutAWeight_plansNone() = runTest {
+        val viewModel = open()
+
+        viewModel.pick("Pull-Ups")
+
+        assertTrue(plan.targets.value.isEmpty())
+    }
+
+    @Test
+    fun aWeightThatIsNotValid_stopsThePick() = runTest {
+        val viewModel = open()
+        viewModel.onWeightChange("900")
+
+        viewModel.pick("Pull-Ups")
+
+        assertTrue(viewModel.uiState.value.weightError)
+        assertFalse(viewModel.uiState.value.done)
+        assertNull(plan.edits.value["upper"])
+    }
+
+    @Test
+    fun swapping_dropsTheWeightPlannedForTheOldExercise() = runTest {
+        plan.targets.value = mapOf("upper" to mapOf("Bench press" to 60f))
+        val viewModel = open(replaceIndex = 0)
+        viewModel.onWeightChange("20")
+
+        viewModel.pick("Dips")
+
+        assertEquals(mapOf("Dips" to 20f), plan.targets.value.getValue("upper"))
+    }
+
+    @Test
     fun swapping_suggestsTheSameMusclesFirst_andKeepsThePlace() = runTest {
         val viewModel = open(replaceIndex = 0)
 

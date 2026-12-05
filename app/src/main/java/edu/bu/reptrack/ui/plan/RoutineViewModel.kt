@@ -12,17 +12,25 @@ import edu.bu.reptrack.data.exercise.ExerciseRepository
 import edu.bu.reptrack.data.plan.PlanRepository
 import edu.bu.reptrack.domain.exercise.CatalogMatch
 import edu.bu.reptrack.domain.exercise.Exercise
+import edu.bu.reptrack.domain.units.UnitPrefs
+import edu.bu.reptrack.domain.units.Units
+import edu.bu.reptrack.domain.units.WeightUnit
 import edu.bu.reptrack.domain.workout.RoutineEdits
 import edu.bu.reptrack.domain.workout.CustomPlan
+import edu.bu.reptrack.domain.workout.TargetWeight
 import edu.bu.reptrack.domain.workout.findRoutine
 import edu.bu.reptrack.ui.navigation.Routes
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** One exercise of the routine, with its catalog entry when the catalog has it. */
@@ -30,7 +38,12 @@ data class RoutineExerciseUi(
     val name: String,
     /** From the wger catalog: muscles, equipment and a page to open. Null if it is not in the catalog. */
     val match: Exercise?,
+    /** The weight planned for this exercise, in kg. Null: none. */
+    val targetKg: Float? = null,
 )
+
+/** The dialog for the weight planned for one exercise. */
+data class WeightEditUi(val exercise: String, val input: String, val error: Boolean = false)
 
 /** Everything the routine screen needs to draw itself. */
 data class RoutineUiState(
@@ -46,6 +59,8 @@ data class RoutineUiState(
     val catalogEmpty: Boolean = false,
     /** The last change was not saved. */
     val saveFailed: Boolean = false,
+    /** Set while the dialog for an exercise's planned weight is open. */
+    val editingWeight: WeightEditUi? = null,
 ) {
     /** A routine keeps at least one exercise. */
     val canRemove: Boolean get() = exercises.size > 1
@@ -63,28 +78,40 @@ class RoutineViewModel(
     private val planRepository: PlanRepository,
     catalog: ExerciseRepository,
     savedState: SavedStateHandle,
+    /** The units the user picked: the weight box is read and shown in them. */
+    units: Flow<UnitPrefs> = flowOf(UnitPrefs()),
 ) : ViewModel() {
+
+    private val weightUnit: StateFlow<WeightUnit> = units.map { it.weight }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, WeightUnit.KG)
 
     val routineId: String = savedState.get<String>(Routes.ARG_ROUTINE_ID).orEmpty()
 
-    private val saveFailed = MutableStateFlow(false)
+    private data class Local(val saveFailed: Boolean = false, val editingWeight: WeightEditUi? = null)
+
+    private val local = MutableStateFlow(Local())
+
+    private val targets = planRepository.observeTargetWeights().catch { emit(emptyMap()) }
 
     val uiState: StateFlow<RoutineUiState> = combine(
         planRepository.observeRoutineEdits().catch { emit(emptyMap()) },
         planRepository.observeCustomPlan().catch { emit(CustomPlan()) },
         // Without the catalog the routine still shows, just without muscles and pages.
         catalog.observeExercises().catch { emit(emptyList()) },
-        saveFailed,
-    ) { edits, custom, exercises, failed ->
+        targets,
+        local,
+    ) { edits, custom, exercises, planned, mine ->
         val routine = findRoutine(routineId, edits, custom) ?: return@combine RoutineUiState(isLoading = false, notFound = true)
+        val routineTargets = planned[routineId].orEmpty()
         RoutineUiState(
             isLoading = false,
             routineId = routine.id,
             name = routine.name,
-            exercises = routine.exercises.map { RoutineExerciseUi(it, CatalogMatch.find(it, exercises)) },
+            exercises = routine.exercises.map { RoutineExerciseUi(it, CatalogMatch.find(it, exercises), routineTargets[it]) },
             isEdited = routine.isEdited,
             catalogEmpty = exercises.isEmpty(),
-            saveFailed = failed,
+            saveFailed = mine.saveFailed,
+            editingWeight = mine.editingWeight,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -98,8 +125,42 @@ class RoutineViewModel(
 
     fun moveDown(index: Int) = change { RoutineEdits.move(it, index, 1) }
 
+    /** Saves the order the user dragged the exercises into. Ignored unless it holds exactly the same exercises. */
+    fun reorder(names: List<String>) = change { current ->
+        if (names.size == current.size && names.toSet() == current.toSet()) names else current
+    }
+
     /** Back to the built-in exercises. */
     fun reset() = save { planRepository.resetRoutine(routineId) }
+
+    // ---- The weight planned for an exercise ----
+
+    /** Opens the weight dialog for the exercise at [index], with its planned weight filled in. */
+    fun editWeight(index: Int) {
+        val exercise = uiState.value.exercises.getOrNull(index) ?: return
+        local.update {
+            it.copy(editingWeight = WeightEditUi(exercise.name, exercise.targetKg?.let { kg -> Units.weightNumber(kg, weightUnit.value) }.orEmpty()))
+        }
+    }
+
+    fun onWeightInput(text: String) {
+        local.update { it.copy(editingWeight = it.editingWeight?.copy(input = TargetWeight.clean(text), error = false)) }
+    }
+
+    fun dismissWeight() {
+        local.update { it.copy(editingWeight = null) }
+    }
+
+    /** Saves the planned weight. An empty box clears it. */
+    fun saveWeight() {
+        val editing = local.value.editingWeight ?: return
+        if (TargetWeight.isBad(editing.input, weightUnit.value)) {
+            local.update { it.copy(editingWeight = editing.copy(error = true)) }
+            return
+        }
+        local.update { it.copy(editingWeight = null) }
+        save { planRepository.setTargetWeight(routineId, editing.exercise, TargetWeight.parse(editing.input, weightUnit.value)) }
+    }
 
     private fun change(edit: (List<String>) -> List<String>) {
         val current = uiState.value.exercises.map { it.name }
@@ -109,14 +170,14 @@ class RoutineViewModel(
     }
 
     private fun save(block: suspend () -> Unit) {
-        saveFailed.value = false
+        local.update { it.copy(saveFailed = false) }
         viewModelScope.launch {
             try {
                 block()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                saveFailed.value = true
+                local.update { it.copy(saveFailed = true) }
             }
         }
     }
@@ -129,6 +190,7 @@ class RoutineViewModel(
                     planRepository = container.planRepository,
                     catalog = container.exerciseRepository,
                     savedState = createSavedStateHandle(),
+                    units = container.profileRepository.units,
                 )
             }
         }

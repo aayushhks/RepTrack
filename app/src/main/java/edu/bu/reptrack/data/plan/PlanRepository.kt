@@ -4,8 +4,16 @@ import edu.bu.reptrack.domain.workout.CustomPlan
 import java.time.DayOfWeek
 import kotlinx.coroutines.flow.Flow
 
-/** A routine to save on the user's own plan. */
-data class NewRoutine(val name: String, val exercises: List<String> = emptyList())
+/**
+ * A routine to save on the user's own plan. [targets] are the weights planned per exercise, in kg.
+ * [id] is only given when a routine comes back from a backup, so its workouts still match it.
+ */
+data class NewRoutine(
+    val name: String,
+    val exercises: List<String> = emptyList(),
+    val targets: Map<String, Float> = emptyMap(),
+    val id: String? = null,
+)
 
 /**
  * The user's own changes to their plan: the exercises of routines they edited, the days they
@@ -19,8 +27,14 @@ interface PlanRepository {
     /** Saves a routine's whole exercise list. */
     suspend fun setRoutineExercises(routineId: String, exercises: List<String>)
 
-    /** Goes back to the built-in exercises. */
+    /** Goes back to the built-in exercises, and drops the weights planned for the changed list. */
     suspend fun resetRoutine(routineId: String)
+
+    /** The weight planned for each exercise, in kg: routine id, then exercise name. Exercises without one are not in the map. */
+    fun observeTargetWeights(): Flow<Map<String, Map<String, Float>>>
+
+    /** Plans [weightKg] for an exercise of a routine, or clears it when null. */
+    suspend fun setTargetWeight(routineId: String, exerciseName: String, weightKg: Float?)
 
     /** The days the user picked. Empty: they did not pick any, so the plan's default days apply. */
     fun observeTrainingDays(): Flow<Set<DayOfWeek>>

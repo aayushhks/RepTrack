@@ -22,9 +22,11 @@ import com.google.android.apps.common.testing.accessibility.framework.checks.Spe
 import com.google.android.apps.common.testing.accessibility.framework.integrations.espresso.AccessibilityValidator
 import edu.bu.reptrack.data.auth.AuthError
 import edu.bu.reptrack.data.auth.AuthUser
+import edu.bu.reptrack.domain.backup.BackupCounts
 import edu.bu.reptrack.domain.exercise.Exercise
 import edu.bu.reptrack.domain.exercise.ExerciseDemo
 import edu.bu.reptrack.domain.profile.FitnessGoal
+import edu.bu.reptrack.domain.profile.Gender
 import edu.bu.reptrack.domain.profile.StarterPlan
 import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.profile.UserProfile
@@ -57,8 +59,10 @@ import edu.bu.reptrack.ui.plan.PlanUiState
 import edu.bu.reptrack.ui.plan.RoutineExerciseUi
 import edu.bu.reptrack.ui.plan.RoutineScreen
 import edu.bu.reptrack.ui.plan.RoutineUiState
+import edu.bu.reptrack.ui.profile.BackupMessage
 import edu.bu.reptrack.ui.profile.ProfileScreen
 import edu.bu.reptrack.ui.profile.ProfileUiState
+import edu.bu.reptrack.ui.profile.WeekWorkout
 import edu.bu.reptrack.ui.progress.HistoryItem
 import edu.bu.reptrack.ui.progress.ProgressScreen
 import edu.bu.reptrack.ui.progress.ProgressUiState
@@ -253,6 +257,27 @@ class AccessibilityChecksTest {
             onFinish = {},
             onAdjustRest = {},
             onSkipRest = {},
+            onStartRest = {},
+            onDismissError = {},
+        )
+    }
+
+    @Test
+    fun workoutSession_withRestTimerChoices() = check {
+        WorkoutSessionScreen(
+            state = WorkoutSessionUiState(
+                routineName = "Full body A",
+                exercises = listOf(ExerciseUi("Squat", weightInput = "60", repsInput = "10")),
+            ),
+            onWeightChange = { _, _ -> },
+            onRepsChange = { _, _ -> },
+            onAddSet = {},
+            onEditSet = {},
+            onClose = {},
+            onFinish = {},
+            onAdjustRest = {},
+            onSkipRest = {},
+            onStartRest = {},
             onDismissError = {},
         )
     }
@@ -565,14 +590,19 @@ class AccessibilityChecksTest {
                 isLoading = false,
                 user = AuthUser("u1", "aayush@bu.edu"),
                 profile = profile,
-                workoutsThisWeek = 3,
-                volumeThisWeekKg = 9370f,
+                weekWorkouts = listOf(WeekWorkout(1, "Upper body", 1_794_398_400_000L), WeekWorkout(2, "Legs", 1_794_312_000_000L)),
                 themeMode = ThemeMode.LIGHT,
+                lastBackupAt = 1_794_398_400_000L,
+                backupMessage = BackupMessage.BackedUp(BackupCounts(workouts = 3, runs = 1, weights = 5)),
             ),
             onEditStats = {},
             onSignIn = {},
             onSignOut = {},
             onThemeChange = {},
+            onBackUp = {},
+            onRestore = {},
+            onUseDataWithAccount = {},
+            onOpenAppSettings = {},
         )
     }
 
@@ -591,12 +621,15 @@ class AccessibilityChecksTest {
     @Test
     fun goalSetup() = check {
         GoalSetupScreen(
-            state = GoalSetupUiState(height = "178", weight = "82", goalWeight = "76", canSave = true),
+            state = GoalSetupUiState(height = "178", weight = "82", goalWeight = "76", gender = Gender.FEMALE, canSave = true),
             onHeightChange = {},
+            onHeightFeetChange = {},
+            onHeightInchesChange = {},
             onWeightChange = {},
             onGoalWeightChange = {},
             onGoalSelected = {},
             onPlaceSelected = {},
+            onGenderSelected = {},
             onStart = {},
             onSkip = {},
         )

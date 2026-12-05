@@ -3,11 +3,13 @@ package edu.bu.reptrack.data.db
 import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import edu.bu.reptrack.data.backup.BackupDao
 import edu.bu.reptrack.data.exercise.ExerciseDao
 import edu.bu.reptrack.data.exercise.ExerciseEntity
 import edu.bu.reptrack.data.plan.CustomRoutineEntity
 import edu.bu.reptrack.data.plan.PlanDao
 import edu.bu.reptrack.data.plan.RoutineExerciseEntity
+import edu.bu.reptrack.data.plan.RoutineTargetEntity
 import edu.bu.reptrack.data.plan.ScheduleDayEntity
 import edu.bu.reptrack.data.plan.TrainingDayEntity
 import edu.bu.reptrack.data.run.RunDao
@@ -28,7 +30,8 @@ import edu.bu.reptrack.data.workout.WorkoutSetEntity
  * Version 3 adds the weights table the same way, version 4 the run_routes table and
  * version 5 the exercises table, the saved copy of the wger catalog, and version 6 the
  * routine_exercises and training_days tables, the user's changes to their plan. Version 7
- * adds custom_routines and plan_schedule, for a plan the user makes themselves.
+ * adds custom_routines and plan_schedule, for a plan the user makes themselves, and version 8
+ * routine_targets, the weight planned for an exercise in a routine.
  */
 @Database(
     entities = [
@@ -42,8 +45,9 @@ import edu.bu.reptrack.data.workout.WorkoutSetEntity
         TrainingDayEntity::class,
         CustomRoutineEntity::class,
         ScheduleDayEntity::class,
+        RoutineTargetEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -52,6 +56,7 @@ import edu.bu.reptrack.data.workout.WorkoutSetEntity
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6),
         AutoMigration(from = 6, to = 7),
+        AutoMigration(from = 7, to = 8),
     ],
 )
 abstract class RepTrackDatabase : RoomDatabase() {
@@ -64,6 +69,8 @@ abstract class RepTrackDatabase : RoomDatabase() {
     abstract fun exerciseDao(): ExerciseDao
 
     abstract fun planDao(): PlanDao
+
+    abstract fun backupDao(): BackupDao
 
     companion object {
         const val FILE_NAME = "reptrack.db"

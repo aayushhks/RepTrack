@@ -1,6 +1,8 @@
 package edu.bu.reptrack.ui.plan
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +14,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -21,17 +25,27 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -40,18 +54,30 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.bu.reptrack.R
 import edu.bu.reptrack.domain.exercise.Exercise
+import edu.bu.reptrack.domain.profile.formatKg
+import edu.bu.reptrack.domain.units.Units
+import edu.bu.reptrack.domain.units.WeightUnit
+import edu.bu.reptrack.domain.workout.ShareExercise
+import edu.bu.reptrack.domain.workout.ShareText
 import edu.bu.reptrack.ui.components.Overline
 import edu.bu.reptrack.ui.components.VoltCard
 import edu.bu.reptrack.ui.components.readableWidth
+import edu.bu.reptrack.ui.components.shareText
 import edu.bu.reptrack.ui.theme.RepTrackTheme
 import edu.bu.reptrack.ui.theme.statStyle
+import edu.bu.reptrack.ui.units.LocalUnits
+import edu.bu.reptrack.ui.units.liftWeightErrorText
+import edu.bu.reptrack.ui.units.weightLabel
+import edu.bu.reptrack.ui.units.weightText
 import java.util.Locale
 
 /** Connects the routine screen to its ViewModel. */
@@ -75,8 +101,13 @@ fun RoutineRoute(
         onRemove = viewModel::remove,
         onMoveUp = viewModel::moveUp,
         onMoveDown = viewModel::moveDown,
+        onReorder = viewModel::reorder,
         onReset = viewModel::reset,
         onHowTo = onHowTo,
+        onEditWeight = viewModel::editWeight,
+        onWeightInput = viewModel::onWeightInput,
+        onSaveWeight = viewModel::saveWeight,
+        onDismissWeight = viewModel::dismissWeight,
         modifier = modifier,
     )
 }
@@ -99,7 +130,17 @@ fun RoutineScreen(
     onReset: () -> Unit,
     onHowTo: (exerciseName: String) -> Unit,
     modifier: Modifier = Modifier,
+    /** The planned weight of the exercise at an index: opens its dialog. */
+    onEditWeight: (index: Int) -> Unit = {},
+    onWeightInput: (String) -> Unit = {},
+    onSaveWeight: () -> Unit = {},
+    onDismissWeight: () -> Unit = {},
+    /** The user dragged the exercises into a new order: the names, in that order. */
+    onReorder: (List<String>) -> Unit = {},
 ) {
+    state.editingWeight?.let { editing ->
+        WeightDialog(editing, onWeightInput, onSaveWeight, onDismissWeight)
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -108,14 +149,14 @@ fun RoutineScreen(
         Row(
             modifier = Modifier
                 .readableWidth()
-                .padding(start = 8.dp, end = 20.dp, top = 8.dp),
+                .padding(start = 8.dp, end = 8.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("routine_back")) {
                 Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.plan_back))
             }
             if (state.name.isNotEmpty()) {
-                Column(modifier = Modifier.padding(start = 4.dp)) {
+                Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
                     Text(
                         text = state.name.uppercase(Locale.getDefault()),
                         style = MaterialTheme.typography.headlineMedium,
@@ -130,6 +171,17 @@ fun RoutineScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                if (state.exercises.isNotEmpty()) {
+                    val context = LocalContext.current
+                    val unit = LocalUnits.current.weight
+                    val chooser = stringResource(R.string.share_chooser)
+                    IconButton(
+                        onClick = { shareText(context, state.name, routineShareText(context, state, unit), chooser) },
+                        modifier = Modifier.testTag("routine_share"),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_share), contentDescription = stringResource(R.string.share_workout))
+                    }
+                }
             }
         }
 
@@ -143,10 +195,24 @@ fun RoutineScreen(
                     .padding(20.dp)
                     .testTag("routine_not_found"),
             )
-            else -> RoutineContent(state, onStart, onAdd, onSwap, onRemove, onMoveUp, onMoveDown, onReset, onHowTo)
+            else -> RoutineContent(state, onStart, onAdd, onSwap, onRemove, onMoveUp, onMoveDown, onReset, onHowTo, onEditWeight, onReorder)
         }
     }
 }
+
+/** The words to send for a saved workout: its name, then every exercise with its planned weight if it has one. */
+private fun routineShareText(context: android.content.Context, state: RoutineUiState, unit: WeightUnit): String =
+    ShareText.workout(
+        name = state.name,
+        subtitle = null,
+        exercises = state.exercises.map { exercise ->
+            ShareExercise(
+                name = exercise.name,
+                details = listOfNotNull(exercise.targetKg?.let { Units.weightText(it, unit) }),
+            )
+        },
+        footer = context.getString(R.string.share_footer),
+    )
 
 @Composable
 private fun RoutineContent(
@@ -159,6 +225,8 @@ private fun RoutineContent(
     onMoveDown: (index: Int) -> Unit,
     onReset: () -> Unit,
     onHowTo: (exerciseName: String) -> Unit,
+    onEditWeight: (index: Int) -> Unit,
+    onReorder: (List<String>) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -211,20 +279,24 @@ private fun RoutineContent(
                 modifier = Modifier.testTag("routine_empty"),
             )
         }
-        state.exercises.forEachIndexed { index, exercise ->
-            ExerciseRow(
-                number = index + 1,
-                exercise = exercise,
-                canMoveUp = index > 0,
-                canMoveDown = index < state.exercises.lastIndex,
-                canRemove = state.canRemove,
-                onOpen = { onHowTo(exercise.name) },
-                onSwap = { onSwap(index) },
-                onMoveUp = { onMoveUp(index) },
-                onMoveDown = { onMoveDown(index) },
-                onRemove = { onRemove(index) },
+        if (state.exercises.size > 1) {
+            Text(
+                text = stringResource(R.string.routine_reorder_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("routine_reorder_hint"),
             )
         }
+        ExerciseList(
+            state = state,
+            onOpen = { name -> onHowTo(name) },
+            onSwap = onSwap,
+            onEditWeight = onEditWeight,
+            onMoveUp = onMoveUp,
+            onMoveDown = onMoveDown,
+            onRemove = onRemove,
+            onReorder = onReorder,
+        )
         OutlinedButton(
             onClick = onAdd,
             modifier = Modifier
@@ -251,6 +323,101 @@ private fun RoutineContent(
     }
 }
 
+/**
+ * The exercises in order. Hold one until it buzzes, then slide it up or down: it gets an outline
+ * and the others make room. Letting go saves the new order. The ⋮ menu still moves an exercise
+ * a place at a time, for anyone who can not drag.
+ */
+@Composable
+private fun ExerciseList(
+    state: RoutineUiState,
+    onOpen: (name: String) -> Unit,
+    onSwap: (index: Int) -> Unit,
+    onEditWeight: (index: Int) -> Unit,
+    onMoveUp: (index: Int) -> Unit,
+    onMoveDown: (index: Int) -> Unit,
+    onRemove: (index: Int) -> Unit,
+    onReorder: (List<String>) -> Unit,
+) {
+    // The order shown while dragging. It starts from the saved order again whenever that changes, or a save fails.
+    val order = remember(state.exercises, state.saveFailed) { mutableStateOf(state.exercises) }
+    var dragged by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val heights = remember { mutableMapOf<String, Int>() }
+    val gap = with(LocalDensity.current) { LIST_GAP.toPx() }
+    val haptic = LocalHapticFeedback.current
+    val outline = MaterialTheme.colorScheme.primary
+
+    fun finishDrag() {
+        val names = order.value.map { it.name }
+        dragged = null
+        dragOffset = 0f
+        if (names != state.exercises.map { it.name }) onReorder(names)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(LIST_GAP)) {
+        order.value.forEachIndexed { index, exercise ->
+            key(exercise.name) {
+                val isDragged = dragged == exercise.name
+                ExerciseRow(
+                    number = index + 1,
+                    exercise = exercise,
+                    canMoveUp = index > 0,
+                    canMoveDown = index < order.value.lastIndex,
+                    canRemove = state.canRemove,
+                    onOpen = { onOpen(exercise.name) },
+                    onSwap = { onSwap(index) },
+                    onEditWeight = { onEditWeight(index) },
+                    onMoveUp = { onMoveUp(index) },
+                    onMoveDown = { onMoveDown(index) },
+                    onRemove = { onRemove(index) },
+                    modifier = Modifier
+                        .onSizeChanged { heights[exercise.name] = it.height }
+                        .zIndex(if (isDragged) 1f else 0f)
+                        .graphicsLayer {
+                            translationY = if (isDragged) dragOffset else 0f
+                            scaleX = if (isDragged) 1.02f else 1f
+                            scaleY = if (isDragged) 1.02f else 1f
+                        }
+                        .then(if (isDragged) Modifier.border(2.dp, outline, MaterialTheme.shapes.medium) else Modifier)
+                        .pointerInput(exercise.name, state.exercises, state.saveFailed) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    dragged = exercise.name
+                                    dragOffset = 0f
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    dragOffset += amount.y
+                                    // Each time the row passes the middle of its neighbor, they trade places.
+                                    while (true) {
+                                        val list = order.value
+                                        val at = list.indexOfFirst { it.name == exercise.name }
+                                        val neighbor = when {
+                                            dragOffset > 0 -> list.getOrNull(at + 1)
+                                            dragOffset < 0 -> list.getOrNull(at - 1)
+                                            else -> null
+                                        } ?: break
+                                        val step = (heights[neighbor.name] ?: 0) + gap
+                                        if (step <= gap || kotlin.math.abs(dragOffset) <= step / 2) break
+                                        val to = if (dragOffset > 0) at + 1 else at - 1
+                                        order.value = list.toMutableList().apply { add(to, removeAt(at)) }
+                                        dragOffset += if (dragOffset > 0) -step else step
+                                    }
+                                },
+                                onDragEnd = { finishDrag() },
+                                onDragCancel = { finishDrag() },
+                            )
+                        },
+                )
+            }
+        }
+    }
+}
+
+private val LIST_GAP = 10.dp
+
 /** One exercise: its number, name, muscles and equipment, and a ⋮ menu. */
 @Composable
 private fun ExerciseRow(
@@ -261,13 +428,15 @@ private fun ExerciseRow(
     canRemove: Boolean,
     onOpen: () -> Unit,
     onSwap: () -> Unit,
+    onEditWeight: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     VoltCard(
         contentPadding = 12.dp,
-        modifier = Modifier
+        modifier = modifier
             .clip(MaterialTheme.shapes.medium)
             .clickable(onClickLabel = stringResource(R.string.routine_open_how_to), role = Role.Button, onClick = onOpen)
             .testTag("routine_exercise_$number"),
@@ -289,6 +458,13 @@ private fun ExerciseRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    text = exercise.targetKg?.let { stringResource(R.string.routine_target_weight, weightText(it)) }
+                        ?: stringResource(R.string.routine_no_target_weight),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (exercise.targetKg != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("routine_weight_$number"),
+                )
             }
             ExerciseMenu(
                 name = exercise.name,
@@ -297,6 +473,7 @@ private fun ExerciseRow(
                 canMoveDown = canMoveDown,
                 canRemove = canRemove,
                 onSwap = onSwap,
+                onEditWeight = onEditWeight,
                 onMoveUp = onMoveUp,
                 onMoveDown = onMoveDown,
                 onRemove = onRemove,
@@ -321,6 +498,7 @@ private fun ExerciseMenu(
     canMoveDown: Boolean,
     canRemove: Boolean,
     onSwap: () -> Unit,
+    onEditWeight: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
@@ -335,6 +513,11 @@ private fun ExerciseMenu(
                 text = { Text(stringResource(R.string.routine_swap)) },
                 onClick = { open = false; onSwap() },
                 modifier = Modifier.testTag("routine_swap_$number"),
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.routine_set_weight)) },
+                onClick = { open = false; onEditWeight() },
+                modifier = Modifier.testTag("routine_set_weight_$number"),
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.routine_move_up)) },
@@ -356,6 +539,42 @@ private fun ExerciseMenu(
             )
         }
     }
+}
+
+/** The weight planned for one exercise. An empty box clears it. */
+@Composable
+private fun WeightDialog(
+    editing: WeightEditUi,
+    onInput: (String) -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.routine_weight_title, editing.exercise)) },
+        text = {
+            OutlinedTextField(
+                value = editing.input,
+                onValueChange = onInput,
+                label = { Text(stringResource(R.string.picker_weight_label, weightLabel())) },
+                supportingText = {
+                    Text(if (editing.error) liftWeightErrorText() else stringResource(R.string.routine_weight_hint))
+                },
+                isError = editing.error,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.testTag("routine_weight_input"),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onSave, modifier = Modifier.testTag("routine_weight_save")) {
+                Text(stringResource(R.string.routine_weight_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.session_cancel)) }
+        },
+    )
 }
 
 @Preview(showBackground = true, heightDp = 800)

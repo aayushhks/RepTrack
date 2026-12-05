@@ -36,3 +36,14 @@ data class ScheduleDayEntity(
     @PrimaryKey @ColumnInfo(name = "day_of_week") val dayOfWeek: Int,
     @ColumnInfo(name = "routine_id") val routineId: String,
 )
+
+/**
+ * The weight the user planned for an exercise in a routine, in kg. The workout screen fills it in,
+ * so it does not have to be typed for every set. No row: no planned weight.
+ */
+@Entity(tableName = "routine_targets", primaryKeys = ["routine_id", "exercise_name"])
+data class RoutineTargetEntity(
+    @ColumnInfo(name = "routine_id") val routineId: String,
+    @ColumnInfo(name = "exercise_name") val exerciseName: String,
+    @ColumnInfo(name = "weight_kg") val weightKg: Float,
+)

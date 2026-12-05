@@ -2,6 +2,7 @@ package edu.bu.reptrack.ui.run.story
 
 import edu.bu.reptrack.domain.run.DayPart
 import edu.bu.reptrack.domain.run.RunDetail
+import edu.bu.reptrack.domain.units.UnitPrefs
 
 /** The three looks of the story card. */
 enum class StoryStyle {
@@ -27,6 +28,8 @@ data class StoryRequest(
     val detail: RunDetail,
     val dayPart: DayPart,
     val options: StoryOptions,
+    /** The units to write the distance and pace in. */
+    val units: UnitPrefs = UnitPrefs(),
 )
 
 /** A finished story card, saved as a PNG file in the app's cache. */

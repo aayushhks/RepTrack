@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import edu.bu.reptrack.domain.exercise.Exercise
 import edu.bu.reptrack.ui.theme.RepTrackTheme
@@ -31,6 +32,9 @@ class RoutineScreenTest {
     private var movedDown: Int? = null
     private var reset = false
     private var howTo: String? = null
+    private var weightEdited: Int? = null
+    private var typedWeight: String? = null
+    private var weightSaved = false
 
     private val bench = Exercise(73, "Bench Press", "", "Chest", listOf("Chest", "Triceps"), listOf("Barbell"), null)
 
@@ -53,9 +57,36 @@ class RoutineScreenTest {
                     onMoveDown = { movedDown = it },
                     onReset = { reset = true },
                     onHowTo = { howTo = it },
+                    onEditWeight = { weightEdited = it },
+                    onWeightInput = { typedWeight = it },
+                    onSaveWeight = { weightSaved = true },
                 )
             }
         }
+    }
+
+    @Test
+    fun plannedWeight_showsOnTheExercise_andTheMenuOpensItsDialog() {
+        show(state(exercises = listOf(RoutineExerciseUi("Bench press", bench, targetKg = 62.5f), RoutineExerciseUi("Barbell row", null))))
+
+        composeRule.onNodeWithTag("routine_weight_1").assertTextEquals("Planned weight: 62.5 kg")
+        composeRule.onNodeWithTag("routine_weight_2").assertTextEquals("No planned weight")
+
+        composeRule.onNodeWithTag("routine_menu_2").performClick()
+        composeRule.onNodeWithTag("routine_set_weight_2").performClick()
+
+        assertEquals(1, weightEdited)
+    }
+
+    @Test
+    fun weightDialog_reportsTypingAndSave() {
+        show(state().copy(editingWeight = WeightEditUi("Bench press", "60")))
+
+        composeRule.onNodeWithTag("routine_weight_input").performTextInput("5")
+        composeRule.onNodeWithTag("routine_weight_save").performClick()
+
+        assertEquals("605", typedWeight)
+        assertTrue(weightSaved)
     }
 
     @Test

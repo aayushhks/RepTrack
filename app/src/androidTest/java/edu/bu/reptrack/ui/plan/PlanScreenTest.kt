@@ -190,15 +190,11 @@ class PlanScreenTest {
     }
 
     @Test
-    fun startFromScratch_asksForTheFirstRoutinesName() {
+    fun startFromScratch_startsABlankWeek_withoutAskingForAName() {
         showAll(state())
         composeRule.onNodeWithTag("plan_start_from_scratch").performScrollTo().performClick()
 
-        composeRule.onNodeWithTag("plan_name_save").assertIsNotEnabled()
-        composeRule.onNodeWithTag("plan_name_input").performTextInput("Push day")
-        composeRule.onNodeWithTag("plan_name_save").assertIsEnabled().performClick()
-
-        assertEquals("Push day", fromScratch)
+        assertEquals("Workout 1", fromScratch)
         composeRule.onNodeWithTag("plan_name_input").assertDoesNotExist()
     }
 
@@ -206,7 +202,7 @@ class PlanScreenTest {
     fun ownPlan_showsEachDaysRoutine_andTheSuggestedDayPickerIsGone() {
         showAll(ownState())
 
-        composeRule.onNodeWithText("My plan, 3 days a week").assertIsDisplayed()
+        composeRule.onNodeWithText("Custom plan, 3 days a week").assertIsDisplayed()
         composeRule.onNodeWithTag("plan_day_monday").assertDoesNotExist()
         // One list for the week, not a second "This week" list.
         composeRule.onNodeWithTag("plan_week").assertDoesNotExist()
@@ -217,15 +213,37 @@ class PlanScreenTest {
     }
 
     @Test
-    fun ownPlan_aDayCanGetAnotherRoutine_orRest() {
+    fun ownPlan_switchWorkoutOpensAPageWithSearch_andPickingOneSetsTheDay() {
         showAll(ownState())
 
         composeRule.onNodeWithTag("plan_schedule_tuesday").performScrollTo().performClick()
+        composeRule.onNodeWithTag("plan_switch_tuesday").performClick()
+        composeRule.onNodeWithTag("plan_switch_page").assertIsDisplayed()
         composeRule.onNodeWithTag("plan_pick_custom_2").performClick()
+
         assertEquals(DayOfWeek.TUESDAY to "custom_2", dayPicked)
+        composeRule.onNodeWithTag("plan_switch_page").assertDoesNotExist()
+    }
+
+    @Test
+    fun ownPlan_theSwitchPageSearchFiltersTheWorkouts() {
+        showAll(ownState())
+
+        composeRule.onNodeWithTag("plan_schedule_tuesday").performScrollTo().performClick()
+        composeRule.onNodeWithTag("plan_switch_tuesday").performClick()
+        composeRule.onNodeWithTag("plan_switch_search").performTextInput("zzz")
+
+        composeRule.onNodeWithTag("plan_switch_none").assertIsDisplayed()
+        composeRule.onNodeWithTag("plan_pick_custom_2").assertDoesNotExist()
+    }
+
+    @Test
+    fun ownPlan_aTrainingDayCanBecomeARestDay() {
+        showAll(ownState())
 
         composeRule.onNodeWithTag("plan_schedule_monday").performScrollTo().performClick()
         composeRule.onNodeWithTag("plan_pick_rest").performClick()
+
         assertEquals(DayOfWeek.MONDAY to null, dayPicked)
     }
 
@@ -247,7 +265,7 @@ class PlanScreenTest {
         composeRule.onNodeWithTag("plan_schedule_tuesday").performScrollTo().performClick()
 
         composeRule.onNodeWithTag("plan_open_tuesday").assertDoesNotExist()
-        composeRule.onNodeWithTag("plan_pick_rest").assertExists()
+        composeRule.onNodeWithTag("plan_switch_tuesday").assertExists()
     }
 
     @Test

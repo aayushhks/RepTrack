@@ -1,5 +1,7 @@
 package edu.bu.reptrack.domain.run
 
+import edu.bu.reptrack.domain.units.DistanceUnit
+import edu.bu.reptrack.domain.units.Units
 import java.util.Locale
 
 /** A finished walk or run: its totals. The route is saved next to it, on the phone only (see [RunDetail]). */
@@ -26,6 +28,13 @@ data class RunSummary(
 object RunFormat {
     /** 1234.5 m -> "1.23". Always two decimals, in kilometers. */
     fun km(distanceM: Double): String = String.format(Locale.US, "%.2f", distanceM / 1000.0)
+
+    /** The distance in the unit the user picked: "1.23" km, or "0.77" miles. */
+    fun distance(distanceM: Double, unit: DistanceUnit): String = Units.distanceNumber(distanceM, unit)
+
+    /** The pace per km or per mile, "5:12", or "--:--" when there is no pace yet. */
+    fun pace(secondsPerKm: Long?, unit: DistanceUnit): String =
+        pace(secondsPerKm?.let { Units.paceSecondsPerUnit(it, unit) })
 
     /** 307 000 ms -> "05:07"; 3 723 000 ms -> "1:02:03". */
     fun duration(durationMs: Long): String {

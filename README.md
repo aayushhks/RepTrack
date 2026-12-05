@@ -14,25 +14,26 @@ Team project for CS 501 Mobile Application Development, Fall 2026, Boston Univer
 Feature-complete beta (Project Update 2, November 24, 2026).
 
 - Sign in: the app opens on a sign-in screen with Firebase email and password (sign in or create an account). The user can also choose "Use without an account", and that choice is remembered. After that the app opens on goal setup, or on the tabs if setup is done.
-- Goal setup: after sign in the app asks for height, weight, goal weight, goal (lose weight, build muscle or stay fit) and gym or home. It suggests a starter plan and saves the profile on the phone with DataStore. The user can also skip it.
-- Workouts tab: today's card with the goal ring and the week strip, the routine that is up next, the week plan, the plan's routines and a card to start a walk or run. A gym or home switch changes the suggested plan.
-- Week plan: each day of this week with what was done, what is today, what is coming and the rest days. On the suggested plan the user picks the training days. The user can also make their own plan, from the suggested one or from scratch: name their own routines, rename or delete them, and pick a routine or a rest day for each day of the week. It repeats every week.
-- Routines: open any routine to add, swap, move or remove exercises. New exercises come from the wger catalog. A built-in routine can be reset.
-- Workout session: log weight and reps for each exercise, edit or delete a set, and finish the workout. Bad input shows a message and saves nothing. A rest timer starts after each set, with plus or minus 15 seconds and skip. The info button opens how to do the exercise.
+- Goal setup: after sign in the app asks for gender (female or male, required), height, weight, goal weight, goal (lose weight, build muscle or stay fit) and gym or home. Gender, height and weight can be changed any time with Edit stats on the Profile tab. It suggests a starter plan and saves the profile on the phone with DataStore. The user can also skip it.
+- Home tab (the first tab): today's card with the goal ring and the week strip, the workout that is up next, the week plan, the user's workouts, a "Make your own" section and a card to start a walk or run. A gym or home switch changes the suggested plan. A saved template is a "workout"; one that was done is a "session", listed in the Workout log on Progress. With no plan (setup skipped and no workouts of their own) nothing is suggested.
+- Make your own: the big New workout button is the main way to build a plan: name it, then pick its exercises. Or start an empty workout and add exercises as you go. Suggested workouts are a smaller option and follow the plan: Push, Pull and Legs for the muscle-building gym plan, full body and circuits for the other gym plan, bodyweight ones for the home plans. Suggested workouts are only exercise names, matched to whatever catalog the phone has saved, so they work on any phone. Making a routine from the suggested plan keeps the plan's own routines and days.
+- Week plan: each day of this week with what was done, what is today, what is coming and the rest days. On the suggested plan the user picks the training days. The user can also make their own plan: "Edit this plan" copies the suggested workouts and days so they can be changed, and "Start with a blank week" makes every day a rest day (with one empty workout to fill in). On their own plan, tapping a day offers to open its workout, switch workout (a page with all their workouts and a search box) or make it a rest day. It repeats every week.
+- Workouts: open any workout to add, swap or remove exercises. Hold an exercise and slide it up or down to reorder it (it gets an outline while it moves; the ⋮ menu still has Move up and Move down). New exercises come from the wger catalog. A built-in routine can be reset. Each exercise can have a planned weight, typed when picking it or set later from its menu; the workout screen fills the weight box with it. A saved workout, or a past session with the weights that were lifted, can be shared as text from the share button next to its name.
+- Workout session: log weight and reps for each exercise, edit or delete a set, add an exercise at any time, and finish the workout. Bad input shows a message and saves nothing. The rest timer is started by the user, from 30 seconds to 3 minutes, with plus or minus 15 seconds and skip; logging a set does not start it. The info button opens how to do the exercise.
 - How to do it: two photos of the exercise (start and end position) that fade from one to the other, plus numbered steps, from Free Exercise DB. The photo set is downloaded once and saved on the phone.
 - Exercises tab: the wger exercise catalog, downloaded with Ktor, saved in Room and refreshed once a day. Search, filter by category, and open an exercise for its muscles, equipment, picture and description. It works offline from the saved copy, and shows loading, empty and error states with Try again.
 - Walk or run: GPS tracking with the fused location provider in a foreground service, so the run keeps going with the screen off. It shows distance, time, pace and calories, and asks for location (and notifications on Android 13 and newer) only when a run starts. Bad GPS fixes are dropped. A finished run is saved with its route.
 - Run page and story: the route drawn on a map (MapLibre with OpenFreeMap tiles) with the run's stats. "Share to story" makes a 1080 × 1920 picture of the run (map, dark or lime style) and opens Instagram's story screen, or the share sheet. It can hide the first and last 200 m of the route.
-- Progress tab: log weight and see the trend toward the goal weight on a chart, this week's workouts, distance and calories, the workout history and the runs.
-- Profile tab: body stats and goal, this week's totals, the theme (dark, light or follow the phone), and sign in or sign out.
+- Progress tab: log weight and see the trend toward the goal weight on a chart, this week's workouts, distance and calories, the workout history and the runs. Tap a workout in the history to see every exercise and set of it, and a run to see its map.
+- Profile tab: body stats and goal (with gender), the workouts done this week by name and date, the theme (dark, light or follow the phone), the units (kg or lb, cm or feet and inches, km or miles), and sign in or sign out. Everything is stored in kg, cm and meters; the units only change what is shown and typed.
 - Accessibility and layout: every screen is checked with Google's Accessibility Test Framework in dark, light and at the largest font. Tablets get a side navigation rail, and text keeps a readable width.
-- Known issues: at the largest font the plan card header on the Workouts tab and the bottom bar labels wrap badly. Some wger matches show odd equipment or muscles. Map tiles need an internet connection.
+- Backup: signed-in users can back up workouts, runs (totals only), weigh-ins, stats, their own workouts and the weights planned for each exercise to Cloud Firestore, and restore them on a new phone, from the Backup card on the Profile tab. A new phone gets them back by itself the first time it signs in. A backup also runs by itself, with WorkManager once the phone has a network, a little after something changes. Backup only adds: it never deletes from the cloud, and a restore only adds what the phone is missing, so restoring twice makes no copies. Workouts stay on the phone after sign-out, so the phone remembers which account owns them. If a different account signs in, backup and restore pause until the user chooses to use the phone's data with that account, or opens the app settings to clear the data and start fresh.
+- Known issues: at the largest font the plan card header on the Home tab and the bottom bar labels wrap badly. Some wger matches show odd equipment or muscles. Map tiles need an internet connection.
 
 Work is tracked as GitHub issues on our project board.
 
 ## Planned features (final, December 8)
 
-- Cloud backup of workouts, runs and weights with Cloud Firestore and WorkManager
 - Sign in with Google
 - Fixes for the known issues above, and a full outdoor run test on a phone
 
@@ -43,7 +44,7 @@ One activity with a Jetpack Compose UI and Navigation Compose. There are no XML 
 - Compose screens, one package per feature under `ui/`
 - ViewModels that expose one StateFlow of UI state each, and keep input in SavedStateHandle so it survives rotation
 - Repositories (interfaces) that hide where data comes from, created once in `AppContainer`
-- Data sources: Room (workouts, runs and routes, weights, the exercise catalog and plans, database version 7 with ten tables) and DataStore (profile, theme and when the catalog was last downloaded) on the phone, the wger REST API and Free Exercise DB through Ktor, Firebase for accounts, and the fused location provider for runs
+- Data sources: Room (workouts, runs and routes, weights, the exercise catalog and plans, database version 8 with eleven tables) and DataStore (profile, theme, units and when the catalog was last downloaded) on the phone, the wger REST API and Free Exercise DB through Ktor, Firebase for accounts, Cloud Firestore for backups (written by a WorkManager job), and the fused location provider for runs
 
 The run map is the only Android View: MapLibre's `MapView` inside `AndroidView`, with the screen's lifecycle passed to it.
 
@@ -67,16 +68,18 @@ To try a run on the emulator, start a run, then open Extended controls → Locat
 
 ## Tests
 
-- Unit tests (334): `./gradlew testDebugUnitTest`
+- Unit tests (421): `./gradlew testDebugUnitTest`
   - form checks, sign-in checks, starter plan rules, starter routines and weight helpers
+  - backup: the repository (back up, restore, failures, per account), the Firestore document mapping, and when a backup is requested (`BackupTriggerTest`)
   - GPS rules (`RunProgressTest`: fuzzy fixes, jumps and standing-still drift add no distance), run maths, polyline encoding and route shapes
   - week plan, own plans and routine edits, weight trend, rest timer and set input checks
   - matching exercises to the wger catalog and to Free Exercise DB
   - every ViewModel, with fake repositories, including errors, empty states and coming back after the app is killed (SavedStateHandle)
   - wger download and the once-a-day refresh (`RoomExerciseRepositoryTest`, with Ktor's mock engine), the DataStore profile repository (temp file) and the saved Free Exercise DB copy (temp folder)
   - fakes for every repository are in `testing/`, so no test talks to real Firebase, wger or GPS
-- Compose UI tests and Room tests (195, need a running emulator or a connected phone): `./gradlew connectedDebugAndroidTest`
+- Compose UI tests and Room tests (235, need a running emulator or a connected phone): `./gradlew connectedDebugAndroidTest`
   - Room repositories for workouts, runs, weights and plans, against an in-memory database
+  - the Room side of backup (`RoomLocalBackupStoreTest`): what is read for a backup, and that a restore adds only what is missing
   - every screen: sign in, goal setup, Workouts, the workout session (`WorkoutSessionTest` logs a set), week plan, routine, exercise picker, Exercises, exercise detail, how-to, run, run page, story, Progress and Profile
   - tab navigation and back behavior
   - the story picture renderer
@@ -93,11 +96,13 @@ app/src/main/java/edu/bu/reptrack/
     di/                      AppContainer, our simple manual dependency injection
     domain/auth/             sign-in checks (CredentialsValidator) and which screen to open first (FirstScreen)
     domain/profile/          profile model, form checks, starter plan rules, weight helpers (plain Kotlin)
-    domain/workout/          starter routines, routine edits, week plan, own plans, sessions and stats
+    domain/workout/          starter and suggested routines, planned weights, routine edits, week plan, own plans, sessions and stats
     domain/exercise/         exercise model, catalog matching and how-to photo matching
     domain/run/              GPS rules (RunProgress), run maths, routes and polyline encoding
     domain/weight/           weight entries and the trend chart points
+    domain/backup/           what a backup holds, and the results of a backup or restore (plain Kotlin)
     domain/settings/         theme mode
+    domain/units/            kg or lb, cm or feet and inches, km or miles
     data/auth/               AuthRepository and its Firebase Authentication version
     data/profile/            ProfileRepository and its DataStore version
     data/workout/            WorkoutRepository, its Room version, the two entities and the DAO
@@ -107,7 +112,8 @@ app/src/main/java/edu/bu/reptrack/
     data/run/                RunRepository, its Room version and the RunRecorder for the run in progress
     data/location/           LocationTracker and its fused location version
     data/weight/             WeightRepository and its Room version
-    data/db/                 RepTrackDatabase (Room, version 7, file reptrack.db)
+    data/backup/             BackupRepository, the Room and Firestore sides of it, the WorkManager job and the trigger that asks for a backup
+    data/db/                 RepTrackDatabase (Room, version 8, file reptrack.db)
     service/                 the foreground service that keeps a run going with the screen off
     ui/RepTrackApp.kt        picks the first screen, bottom bar or side rail, and nav host
     ui/AppViewModel.kt       picks the first screen: sign in, goal setup or the tabs
@@ -116,12 +122,12 @@ app/src/main/java/edu/bu/reptrack/
     ui/setup/                goal setup screen and its ViewModel
     ui/workouts/             Workouts tab and its ViewModel
     ui/plan/                 week plan, routine and exercise picker screens and their ViewModels
-    ui/session/              workout session screen and its ViewModel
+    ui/session/              workout session screen and its ViewModel, and the picker for adding an exercise to a workout
     ui/howto/                how-to screen and the fading photos
     ui/exercises/            Exercises tab and exercise detail
     ui/run/                  run screen, run page and the route map
     ui/run/story/            the story picture and sharing it
-    ui/progress/             Progress tab and the weight chart
+    ui/progress/             Progress tab, the weight chart and the past workout screen
     ui/profile/              Profile tab
     ui/components/           shared composables
     ui/theme/                colors, text styles, shapes and theme
@@ -141,7 +147,22 @@ The wger API, Free Exercise DB and OpenFreeMap need no API key or account.
 
 Tests never talk to real Firebase: they use `FakeAuthRepository`. Passwords are never saved: the sign-in screen keeps the password in memory only, not in saved state.
 
-Run routes stay on the phone. A story picture leaves the phone only when the user taps Share.
+Backup uses Cloud Firestore in the same Firebase project, so it needs no extra file. Create the database in the Firebase console (Build, Firestore Database) and publish rules that let each user reach only their own data:
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
+```
+
+Each account's backup lives under `users/{uid}`: `workouts`, `runs`, `weights` and one `profile/main` document. Tests never talk to Firestore: they use fakes.
+
+Run routes stay on the phone and are not backed up, only run totals are. A story picture leaves the phone only when the user taps Share.
 
 ## Outside resources and licenses
 

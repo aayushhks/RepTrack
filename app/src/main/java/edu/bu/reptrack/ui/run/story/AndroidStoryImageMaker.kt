@@ -69,11 +69,15 @@ class AndroidStoryImageMaker(context: Context) : StoryImageMaker {
             date = formatRunStart(run.startedAt).uppercase(locale),
             title = appContext.runName(request.dayPart, run.isWalk).uppercase(locale),
             distanceLabel = text(R.string.run_detail_distance),
-            distance = RunFormat.km(run.distanceM),
-            distanceUnit = text(R.string.run_detail_km),
+            distance = RunFormat.distance(run.distanceM, request.units.distance),
+            distanceUnit = request.units.distance.label.uppercase(locale),
             stats = listOf(
                 text(R.string.run_time) to RunFormat.duration(run.durationMs),
-                text(R.string.run_pace) to appContext.getString(R.string.run_pace_value, RunFormat.pace(run.paceSecondsPerKm)),
+                text(R.string.run_pace) to appContext.getString(
+                    R.string.run_pace_value,
+                    RunFormat.pace(run.paceSecondsPerKm, request.units.distance),
+                    request.units.distance.label,
+                ),
                 text(R.string.progress_week_calories) to appContext.getString(R.string.run_calories_value, run.calories),
             ),
             mapCredit = appContext.getString(R.string.story_map_credit),

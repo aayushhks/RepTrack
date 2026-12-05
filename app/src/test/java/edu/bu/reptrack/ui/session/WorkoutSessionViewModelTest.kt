@@ -1,10 +1,16 @@
 package edu.bu.reptrack.ui.session
 
 import androidx.lifecycle.SavedStateHandle
+import edu.bu.reptrack.domain.units.UnitPrefs
+import edu.bu.reptrack.domain.units.Units
+import edu.bu.reptrack.domain.units.WeightUnit
+import edu.bu.reptrack.domain.workout.Rest
 import edu.bu.reptrack.testing.FakePlanRepository
 import edu.bu.reptrack.testing.FakeWorkoutRepository
 import edu.bu.reptrack.testing.MainDispatcherRule
+import edu.bu.reptrack.ui.navigation.Routes
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -221,6 +227,105 @@ class WorkoutSessionViewModelTest {
         assertTrue(viewModel.uiState.value.canFinish)
     }
 
+    // ---- Planned weight ----
+
+    @Test
+    fun inPounds_typedWeightIsStoredInKilograms_andShownBackInPounds() = runTest {
+        plan.targets.value = mapOf("full_body_a" to mapOf("Squat" to 45.36f))
+        val viewModel = WorkoutSessionViewModel(
+            repository,
+            SavedStateHandle(mapOf("routineId" to "full_body_a")),
+            plan,
+            units = flowOf(UnitPrefs(weight = WeightUnit.LB)),
+        ) { clock }
+        advanceUntilIdle()
+        assertEquals("100", viewModel.squat().weightInput)
+
+        viewModel.onWeightChange("Squat", "135")
+        viewModel.onRepsChange("Squat", "5")
+        viewModel.addSet("Squat")
+        advanceUntilIdle()
+
+        assertEquals(61.2f, repository.allSets.single().weightKg, 0.05f)
+        assertEquals(135f, Units.kgToDisplay(viewModel.squat().sets.single().weightKg, WeightUnit.LB), 0.1f)
+    }
+
+    @Test
+    fun aPlannedWeight_fillsTheWeightBox_andLoggingUsesIt() = runTest {
+        plan.targets.value = mapOf("full_body_a" to mapOf("Squat" to 60f))
+        val viewModel = newViewModel()
+        advanceUntilIdle()
+
+        assertEquals("60", viewModel.squat().weightInput)
+
+        viewModel.onRepsChange("Squat", "8")
+        viewModel.addSet("Squat")
+        advanceUntilIdle()
+
+        assertEquals(60f, viewModel.squat().sets.single().weightKg)
+    }
+
+    @Test
+    fun typingOverAPlannedWeight_winsAndStays() = runTest {
+        plan.targets.value = mapOf("full_body_a" to mapOf("Squat" to 60f))
+        val viewModel = newViewModel()
+        advanceUntilIdle()
+
+        viewModel.onWeightChange("Squat", "70")
+
+        assertEquals("70", viewModel.squat().weightInput)
+    }
+
+    @Test
+    fun clearingThePlannedWeight_meansBodyweight() = runTest {
+        plan.targets.value = mapOf("full_body_a" to mapOf("Squat" to 60f))
+        val viewModel = newViewModel()
+        advanceUntilIdle()
+
+        viewModel.onWeightChange("Squat", "")
+        viewModel.onRepsChange("Squat", "8")
+        viewModel.addSet("Squat")
+        advanceUntilIdle()
+
+        assertEquals(0f, viewModel.squat().sets.single().weightKg)
+    }
+
+    // ---- Adding exercises as you go ----
+
+    @Test
+    fun aFreeWorkout_startsEmpty_andBelongsToNoRoutine() = runTest {
+        val viewModel = WorkoutSessionViewModel(repository, SavedStateHandle(mapOf("routineId" to Routes.FREE_WORKOUT)), plan) { clock }
+        assertTrue(viewModel.uiState.value.exercises.isEmpty())
+
+        viewModel.addExercise("Bench press")
+        viewModel.onWeightChange("Bench press", "50")
+        viewModel.onRepsChange("Bench press", "8")
+        viewModel.addSet("Bench press")
+        advanceUntilIdle()
+
+        assertEquals(listOf("Bench press"), viewModel.uiState.value.exercises.map { it.name })
+        assertNull(repository.allSessions.single().routineId)
+    }
+
+    @Test
+    fun addedExercises_comeAfterTheRoutinesOwn_withoutDuplicates() = runTest {
+        val viewModel = newViewModel()
+
+        viewModel.addExercise("Lunge")
+        viewModel.addExercise("lunge")
+        viewModel.addExercise("Squat")
+        viewModel.addExercise("   ")
+
+        assertEquals(listOf("Squat", "Bench press", "Barbell row", "Plank", "Lunge"), viewModel.uiState.value.exercises.map { it.name })
+    }
+
+    @Test
+    fun addedExercises_comeBackAfterTheAppIsKilled() = runTest {
+        val viewModel = newViewModel(mapOf("added_exercises" to arrayListOf("Lunge")))
+
+        assertEquals("Lunge", viewModel.uiState.value.exercises.last().name)
+    }
+
     // ---- Rest timer ----
 
     @Test
@@ -229,30 +334,40 @@ class WorkoutSessionViewModelTest {
     }
 
     @Test
-    fun loggingASet_startsA90SecondRest() = runTest {
+    fun loggingASet_doesNotStartTheRest() = runTest {
         val viewModel = newViewModel()
         viewModel.log("Squat", "60", "10")
-        advanceUntilIdle()
-
-        val rest = viewModel.uiState.value.rest
-        assertEquals(clock + 90_000, rest?.endsAt)
-        assertEquals(90_000L, rest?.totalMs)
-    }
-
-    @Test
-    fun badSet_doesNotStartARest() = runTest {
-        val viewModel = newViewModel()
-        viewModel.log("Squat", "60", "")
         advanceUntilIdle()
 
         assertNull(viewModel.uiState.value.rest)
     }
 
     @Test
+    fun startRest_runsForTheChosenTime() = runTest {
+        val viewModel = newViewModel()
+
+        viewModel.startRest(60)
+
+        val rest = viewModel.uiState.value.rest
+        assertEquals(clock + 60_000, rest?.endsAt)
+        assertEquals(60_000L, rest?.totalMs)
+    }
+
+    @Test
+    fun startRest_keepsTheTimeInsideLimits() = runTest {
+        val viewModel = newViewModel()
+
+        viewModel.startRest(1)
+        assertEquals(Rest.MIN_SECONDS * 1000L, viewModel.uiState.value.rest?.totalMs)
+
+        viewModel.startRest(100_000)
+        assertEquals(Rest.MAX_SECONDS * 1000L, viewModel.uiState.value.rest?.totalMs)
+    }
+
+    @Test
     fun plusAndMinus_moveTheEnd() = runTest {
         val viewModel = newViewModel()
-        viewModel.log("Squat", "60", "10")
-        advanceUntilIdle()
+        viewModel.startRest(90)
         val start = viewModel.uiState.value.rest!!.endsAt
 
         viewModel.adjustRest(15)
@@ -266,8 +381,7 @@ class WorkoutSessionViewModelTest {
     @Test
     fun minusPastZero_endsTheRest() = runTest {
         val viewModel = newViewModel()
-        viewModel.log("Squat", "60", "10")
-        advanceUntilIdle()
+        viewModel.startRest(90)
         clock += 80_000
 
         viewModel.adjustRest(-15)
@@ -278,8 +392,7 @@ class WorkoutSessionViewModelTest {
     @Test
     fun skip_clearsTheRest() = runTest {
         val viewModel = newViewModel()
-        viewModel.log("Squat", "60", "10")
-        advanceUntilIdle()
+        viewModel.startRest(90)
 
         viewModel.skipRest()
 

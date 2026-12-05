@@ -7,6 +7,8 @@ import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.profile.UserProfile
 import edu.bu.reptrack.domain.run.RunSummary
 import edu.bu.reptrack.domain.workout.PlanDayStatus
+import edu.bu.reptrack.domain.workout.SuggestedRoutines
+import edu.bu.reptrack.data.plan.NewRoutine
 import edu.bu.reptrack.testing.FakePlanRepository
 import edu.bu.reptrack.testing.FakeProfileRepository
 import edu.bu.reptrack.testing.FakeRunRepository
@@ -63,15 +65,40 @@ class WorkoutsViewModelTest {
     }
 
     @Test
-    fun noProfile_showsDefaultPlan() = runTest {
+    fun noProfile_meansNoPlan_andNothingIsSuggested() = runTest {
         val viewModel = newViewModel()
         startCollecting(viewModel)
 
         val state = viewModel.uiState.value
         assertFalse(state.isLoading)
         assertNull(state.profile)
-        assertEquals(PlanType.FULL_BODY, state.plan.type)
-        assertTrue(state.routines.isNotEmpty())
+        assertTrue(state.routines.isEmpty())
+        assertNull(state.nextRoutine)
+        assertTrue(state.weekPlan.isEmpty())
+        assertTrue(state.suggestedRoutines.isEmpty())
+    }
+
+    @Test
+    fun noProfile_butAnOwnWorkout_showsIt_withoutSuggestions() = runTest {
+        plan.startCustomPlan(listOf(NewRoutine("Mine", listOf("Squat"))), emptyMap())
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+
+        val state = viewModel.uiState.value
+        assertEquals(listOf("Mine"), state.routines.map { it.name })
+        assertTrue(state.suggestedRoutines.isEmpty())
+    }
+
+    @Test
+    fun makingAWorkout_withNoPlan_startsAnOwnPlan_withJustThatWorkout() = runTest {
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+
+        viewModel.createRoutine("Chest day")
+
+        val state = viewModel.uiState.value
+        assertEquals(listOf("Chest day"), state.routines.map { it.name })
+        assertEquals(state.routines.single().id, state.createdRoutineId)
     }
 
     @Test
@@ -250,5 +277,99 @@ class WorkoutsViewModelTest {
         assertEquals(listOf("Push", "Legs"), state.routines.map { it.name })
         assertEquals("Legs", state.nextRoutine?.name)
         assertEquals(2, state.trainingDays.size)
+    }
+
+    @Test
+    fun suggestedRoutines_followThePlan_andSkipWhatTheUserHas() = runTest {
+        repository.saveProfile(muscleAtGym)
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+        val gym = viewModel.uiState.value.suggestedRoutines
+        assertEquals(SuggestedRoutines.forPlan(PlanType.UPPER_LOWER), gym)
+
+        viewModel.onPlaceSelected(TrainingPlace.HOME)
+
+        val home = viewModel.uiState.value.suggestedRoutines
+        assertEquals(SuggestedRoutines.forPlan(PlanType.BODYWEIGHT_STRENGTH), home)
+        assertTrue(home.none { it in gym })
+    }
+
+    @Test
+    fun aWeightLossGymPlan_getsItsOwnSuggestions() = runTest {
+        repository.saveProfile(muscleAtGym.copy(goal = FitnessGoal.LOSE_WEIGHT))
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+
+        assertEquals(SuggestedRoutines.forPlan(PlanType.FULL_BODY), viewModel.uiState.value.suggestedRoutines)
+    }
+
+    @Test
+    fun newRoutine_onTheSuggestedPlan_keepsItsRoutines_andOpensTheNewOne() = runTest {
+        repository.saveProfile(muscleAtGym)
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+        val before = viewModel.uiState.value.routines.map { it.name }
+
+        viewModel.createRoutine("  My   chest day ")
+
+        val state = viewModel.uiState.value
+        assertTrue(state.isCustomPlan)
+        assertEquals(before + "My chest day", state.routines.map { it.name })
+        assertEquals(state.routines.last().id, state.createdRoutineId)
+
+        viewModel.onCreatedRoutineOpened()
+        assertNull(viewModel.uiState.value.createdRoutineId)
+    }
+
+    @Test
+    fun newRoutine_onTheSuggestedPlan_keepsPlannedWeights() = runTest {
+        repository.saveProfile(muscleAtGym)
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+        val upper = viewModel.uiState.value.routines.first()
+        plan.targets.value = mapOf(upper.id to mapOf(upper.exercises.first() to 60f))
+
+        viewModel.createRoutine("Extra")
+
+        val firstCopy = viewModel.uiState.value.routines.first()
+        assertEquals(60f, plan.targets.value.getValue(firstCopy.id).getValue(firstCopy.exercises.first()))
+    }
+
+    @Test
+    fun addingASuggestedRoutine_putsItsExercisesInTheNewRoutine() = runTest {
+        repository.saveProfile(muscleAtGym)
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+
+        viewModel.addSuggested("push")
+
+        val added = viewModel.uiState.value.routines.last()
+        assertEquals("Push", added.name)
+        assertEquals(listOf("Bench press", "Overhead press", "Incline dumbbell press", "Lateral raise", "Triceps pushdown"), added.exercises)
+        assertTrue(viewModel.uiState.value.suggestedRoutines.none { it.id == "push" })
+    }
+
+    @Test
+    fun aBlankRoutineName_isIgnored() = runTest {
+        repository.saveProfile(muscleAtGym)
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+
+        viewModel.createRoutine("   ")
+
+        assertFalse(viewModel.uiState.value.isCustomPlan)
+    }
+
+    @Test
+    fun aFailedSave_isShown() = runTest {
+        repository.saveProfile(muscleAtGym)
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+        plan.failWrites = true
+
+        viewModel.createRoutine("Extra")
+
+        assertTrue(viewModel.uiState.value.saveFailed)
+        assertNull(viewModel.uiState.value.createdRoutineId)
     }
 }

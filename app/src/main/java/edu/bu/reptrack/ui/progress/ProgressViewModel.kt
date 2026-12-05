@@ -12,7 +12,8 @@ import edu.bu.reptrack.data.weight.WeightRepository
 import edu.bu.reptrack.data.workout.WorkoutRepository
 import edu.bu.reptrack.domain.profile.FieldError
 import edu.bu.reptrack.domain.profile.ProfileValidator
-import edu.bu.reptrack.domain.profile.formatKg
+import edu.bu.reptrack.domain.units.Units
+import edu.bu.reptrack.domain.units.WeightUnit
 import edu.bu.reptrack.domain.run.RunSummary
 import edu.bu.reptrack.domain.weight.WeightChartData
 import edu.bu.reptrack.domain.weight.WeightEntry
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -156,6 +158,10 @@ class ProgressViewModel(
     private val zone: ZoneId = ZoneId.systemDefault(),
 ) : ViewModel() {
 
+    /** The weight unit the user picked: a typed weigh-in is read in it. */
+    private val weightUnit: StateFlow<WeightUnit> = profiles.units.map { it.weight }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, WeightUnit.KG)
+
     private data class LocalState(
         val logDialog: LogWeightDialog? = null,
         val pendingDelete: WeightEntry? = null,
@@ -195,12 +201,12 @@ class ProgressViewModel(
     /** Opens the dialog with the last weight filled in, so a small change is a quick edit. */
     fun openLogWeight() {
         val last = uiState.value.weight?.latest?.weightKg
-        local.update { it.copy(logDialog = LogWeightDialog(input = last?.let(::formatKg) ?: "")) }
+        local.update { it.copy(logDialog = LogWeightDialog(input = last?.let { kg -> Units.weightNumber(kg, weightUnit.value) } ?: "")) }
     }
 
     fun onWeightInput(text: String) {
         val cleaned = ProfileValidator.cleanNumber(text)
-        val error = if (cleaned.isEmpty()) null else ProfileValidator.check(cleaned, ProfileValidator.WEIGHT_KG_RANGE)
+        val error = if (cleaned.isEmpty()) null else ProfileValidator.check(cleaned, Units.bodyWeightRange(weightUnit.value))
         local.update { it.copy(logDialog = it.logDialog?.copy(input = cleaned, error = error)) }
     }
 
@@ -208,15 +214,15 @@ class ProgressViewModel(
         local.update { it.copy(logDialog = null) }
     }
 
-    /** Saves the weigh-in if the number is valid, otherwise shows why it is not. */
+    /** Saves the weigh-in if the number is valid, otherwise shows why it is not. The number is in the unit the user picked. */
     fun saveWeight() {
         val dialog = local.value.logDialog ?: return
-        val error = ProfileValidator.check(dialog.input, ProfileValidator.WEIGHT_KG_RANGE)
+        val error = ProfileValidator.check(dialog.input, Units.bodyWeightRange(weightUnit.value))
         if (error != null) {
             local.update { it.copy(logDialog = dialog.copy(error = error)) }
             return
         }
-        val kg = dialog.input.trim().toFloat()
+        val kg = Units.displayToKg(dialog.input.trim().toFloat(), weightUnit.value)
         local.update { it.copy(logDialog = null) }
         write(ProgressMessage.WEIGHT_NOT_SAVED) {
             weights.addWeight(kg, now())

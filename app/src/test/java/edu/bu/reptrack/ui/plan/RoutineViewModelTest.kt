@@ -58,6 +58,21 @@ class RoutineViewModelTest {
     }
 
     @Test
+    fun reorder_savesTheDraggedOrder_butIgnoresAListWithOtherExercises() = runTest {
+        val viewModel = open()
+
+        viewModel.reorder(listOf("Biceps curl", "Bench press", "Barbell row", "Overhead press", "Lat pulldown"))
+        assertEquals(
+            listOf("Biceps curl", "Bench press", "Barbell row", "Overhead press", "Lat pulldown"),
+            plan.edits.value["upper"],
+        )
+
+        viewModel.reorder(listOf("Squat"))
+        assertEquals("Biceps curl", viewModel.uiState.value.exercises.first().name)
+        assertEquals(5, viewModel.uiState.value.exercises.size)
+    }
+
+    @Test
     fun moveUpAndDown() = runTest {
         val viewModel = open()
 
@@ -128,5 +143,64 @@ class RoutineViewModelTest {
         assertFalse(state.notFound)
         assertTrue(state.exercises.isEmpty())
         assertFalse(state.canStart)
+    }
+
+    @Test
+    fun plannedWeights_showOnTheirExercises() = runTest {
+        plan.targets.value = mapOf("upper" to mapOf("Bench press" to 60f))
+
+        val exercises = open().uiState.value.exercises
+
+        assertEquals(60f, exercises.first().targetKg)
+        assertNull(exercises[1].targetKg)
+    }
+
+    @Test
+    fun editingAWeight_opensWithTheCurrentOne_andSaves() = runTest {
+        plan.targets.value = mapOf("upper" to mapOf("Bench press" to 60f))
+        val viewModel = open()
+
+        viewModel.editWeight(0)
+        assertEquals("60", viewModel.uiState.value.editingWeight?.input)
+
+        viewModel.onWeightInput("62.5")
+        viewModel.saveWeight()
+
+        assertNull(viewModel.uiState.value.editingWeight)
+        assertEquals(62.5f, plan.targets.value.getValue("upper").getValue("Bench press"))
+    }
+
+    @Test
+    fun anEmptyWeight_clearsThePlannedOne() = runTest {
+        plan.targets.value = mapOf("upper" to mapOf("Bench press" to 60f))
+        val viewModel = open()
+
+        viewModel.editWeight(0)
+        viewModel.onWeightInput("")
+        viewModel.saveWeight()
+
+        assertNull(plan.targets.value["upper"])
+    }
+
+    @Test
+    fun aWeightThatIsNotValid_keepsTheDialogOpenWithAnError() = runTest {
+        val viewModel = open()
+
+        viewModel.editWeight(0)
+        viewModel.onWeightInput("900")
+        viewModel.saveWeight()
+
+        assertEquals(true, viewModel.uiState.value.editingWeight?.error)
+        assertTrue(plan.targets.value.isEmpty())
+    }
+
+    @Test
+    fun reset_dropsThePlannedWeightsToo() = runTest {
+        plan.edits.value = mapOf("upper" to listOf("Bench press"))
+        plan.targets.value = mapOf("upper" to mapOf("Bench press" to 60f))
+
+        open().reset()
+
+        assertTrue(plan.targets.value.isEmpty())
     }
 }

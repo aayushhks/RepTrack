@@ -12,6 +12,7 @@ class RepTrackApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        container.startBackupTrigger()
         RunTrackingService.createChannel(this)
     }
 }

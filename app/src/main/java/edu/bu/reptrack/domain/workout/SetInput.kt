@@ -1,6 +1,8 @@
 package edu.bu.reptrack.domain.workout
 
 import edu.bu.reptrack.domain.profile.ProfileValidator
+import edu.bu.reptrack.domain.units.Units
+import edu.bu.reptrack.domain.units.WeightUnit
 
 /** A set the user typed in, after it passed the checks. */
 data class ParsedSet(val weightKg: Float, val reps: Int)
@@ -19,11 +21,11 @@ object SetInput {
     /** Whole numbers only, at most 3 digits. */
     fun cleanReps(text: String): String = text.filter { it.isDigit() }.take(3)
 
-    /** True when the weight box has something in it that is not a valid weight. Empty is fine. */
-    fun isWeightBad(text: String): Boolean {
+    /** True when the weight box has something in it that is not a valid weight. Empty is fine. The text is in [unit]. */
+    fun isWeightBad(text: String, unit: WeightUnit = WeightUnit.KG): Boolean {
         if (text.isBlank()) return false
         val weight = text.toFloatOrNull() ?: return true
-        return weight !in WEIGHT_KG_RANGE
+        return weight !in Units.liftWeightRange(unit)
     }
 
     /** True when reps are missing or outside 1 to 100. */
@@ -32,10 +34,10 @@ object SetInput {
         return reps !in REPS_RANGE
     }
 
-    /** Both boxes as numbers, or null if either one is wrong. */
-    fun parse(weightText: String, repsText: String): ParsedSet? {
-        if (isWeightBad(weightText) || isRepsBad(repsText)) return null
-        val weight = if (weightText.isBlank()) 0f else weightText.toFloat()
+    /** Both boxes as numbers, with the weight turned into kg, or null if either one is wrong. */
+    fun parse(weightText: String, repsText: String, unit: WeightUnit = WeightUnit.KG): ParsedSet? {
+        if (isWeightBad(weightText, unit) || isRepsBad(repsText)) return null
+        val weight = if (weightText.isBlank()) 0f else Units.displayToKg(weightText.toFloat(), unit)
         return ParsedSet(weightKg = weight, reps = repsText.toInt())
     }
 }

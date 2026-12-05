@@ -4,6 +4,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -36,21 +37,53 @@ class WorkoutSessionTest {
     private val finished = AtomicBoolean(false)
     private val left = AtomicBoolean(false)
     private var howTo: String? = null
+    private val addExerciseOpened = AtomicBoolean(false)
+    private val plan = FakePlanRepository()
 
-    private fun showSession() {
+    private fun showSession(
+        routineId: String = "full_body_a",
+        pickedExercise: String? = null,
+    ) {
         composeRule.setContent {
             val viewModel = remember {
-                WorkoutSessionViewModel(repository, SavedStateHandle(mapOf("routineId" to "full_body_a")), FakePlanRepository())
+                WorkoutSessionViewModel(repository, SavedStateHandle(mapOf("routineId" to routineId)), plan)
             }
             RepTrackTheme {
                 WorkoutSessionRoute(
                     onFinished = { finished.set(true) },
                     onLeave = { left.set(true) },
                     onHowTo = { howTo = it },
+                    onAddExercise = { addExerciseOpened.set(true) },
+                    pickedExercise = pickedExercise,
                     viewModel = viewModel,
                 )
             }
         }
+    }
+
+    @Test
+    fun plannedWeight_isAlreadyInTheWeightBox() {
+        plan.targets.value = mapOf("full_body_a" to mapOf("Squat" to 60f))
+        showSession()
+
+        composeRule.onNodeWithTag("weight_Squat").performScrollTo().assertTextContains("60")
+    }
+
+    @Test
+    fun freeWorkout_startsEmpty_andAddingAnExerciseOpensThePicker() {
+        showSession(routineId = "free")
+
+        composeRule.onNodeWithTag("session_no_exercises").assertIsDisplayed()
+        composeRule.onNodeWithTag("add_exercise_button").performScrollTo().performClick()
+
+        assertTrue(addExerciseOpened.get())
+    }
+
+    @Test
+    fun anExercisePickedInThePicker_appearsInTheWorkout() {
+        showSession(routineId = "free", pickedExercise = "Lunge")
+
+        composeRule.onNodeWithTag("add_Lunge").performScrollTo().assertIsDisplayed()
     }
 
     private fun logSquat(weight: String, reps: String) {
@@ -68,7 +101,7 @@ class WorkoutSessionTest {
         logSquat("60", "10")
 
         composeRule.onNodeWithText("60 kg × 10").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("1 set, 600 kg total volume").assertIsDisplayed()
+        composeRule.onNodeWithText("1 set").assertIsDisplayed()
 
         composeRule.onNodeWithTag("finish_button").assertIsEnabled().performClick()
 
@@ -116,7 +149,7 @@ class WorkoutSessionTest {
         logSquat("60", "10")
 
         composeRule.onNodeWithTag("close_button").performScrollTo().performClick()
-        composeRule.onNodeWithText("Leave this workout?").assertIsDisplayed()
+        composeRule.onNodeWithText("Leave this session?").assertIsDisplayed()
         composeRule.onNodeWithTag("leave_discard").performClick()
 
         composeRule.waitUntil(timeoutMillis = 5_000) { left.get() }
@@ -124,12 +157,15 @@ class WorkoutSessionTest {
     }
 
     @Test
-    fun loggingASet_startsTheRestTimer_andSkipHidesIt() {
+    fun restTimer_isStartedByTheUser_notByLoggingASet() {
         showSession()
         composeRule.onNodeWithTag("rest_bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("rest_starter").assertIsDisplayed()
 
         logSquat("60", "10")
+        composeRule.onNodeWithTag("rest_bar").assertDoesNotExist()
 
+        composeRule.onNodeWithTag("rest_start_60").performClick()
         composeRule.onNodeWithTag("rest_bar").assertIsDisplayed()
         composeRule.onNodeWithTag("rest_skip").performClick()
         composeRule.onNodeWithTag("rest_bar").assertDoesNotExist()
