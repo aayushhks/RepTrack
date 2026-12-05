@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import edu.bu.reptrack.domain.exercise.Exercise
 import edu.bu.reptrack.ui.theme.RepTrackTheme
@@ -69,8 +71,9 @@ class RoutineScreenTest {
     fun plannedWeight_showsOnTheExercise_andTheMenuOpensItsDialog() {
         show(state(exercises = listOf(RoutineExerciseUi("Bench press", bench, targetKg = 62.5f), RoutineExerciseUi("Barbell row", null))))
 
-        composeRule.onNodeWithTag("routine_weight_1").assertTextEquals("Planned weight: 62.5 kg")
-        composeRule.onNodeWithTag("routine_weight_2").assertTextEquals("No planned weight")
+        // The whole card is one button, so its texts are merged into it: look them up unmerged.
+        composeRule.onNodeWithTag("routine_weight_1", useUnmergedTree = true).assertTextEquals("Planned weight: 62.5 kg")
+        composeRule.onNodeWithTag("routine_weight_2", useUnmergedTree = true).assertTextEquals("No planned weight")
 
         composeRule.onNodeWithTag("routine_menu_2").performClick()
         composeRule.onNodeWithTag("routine_set_weight_2").performClick()
@@ -82,6 +85,8 @@ class RoutineScreenTest {
     fun weightDialog_reportsTypingAndSave() {
         show(state().copy(editingWeight = WeightEditUi("Bench press", "60")))
 
+        // Put the cursor after "60" first: a text field starts with the cursor at the front.
+        composeRule.onNodeWithTag("routine_weight_input").performTextInputSelection(TextRange(2))
         composeRule.onNodeWithTag("routine_weight_input").performTextInput("5")
         composeRule.onNodeWithTag("routine_weight_save").performClick()
 

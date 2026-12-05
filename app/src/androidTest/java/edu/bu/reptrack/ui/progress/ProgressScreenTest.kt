@@ -90,7 +90,8 @@ class ProgressScreenTest {
 
         composeRule.onNodeWithText("Upper body").assertIsDisplayed()
         composeRule.onNodeWithText("52 min").assertIsDisplayed()
-        composeRule.onNodeWithTag("history_stats_7").assertTextEquals("2 exercises, 3 sets")
+        // The card is one button now (it opens the workout), so its texts are merged into it.
+        composeRule.onNodeWithTag("history_stats_7", useUnmergedTree = true).assertTextEquals("2 exercises, 3 sets")
     }
 
     @Test
