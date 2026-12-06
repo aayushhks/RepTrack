@@ -1,5 +1,6 @@
 package edu.bu.reptrack.ui.workouts
 
+import android.text.format.DateUtils
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -73,6 +74,7 @@ import edu.bu.reptrack.domain.workout.PlanDay
 import edu.bu.reptrack.domain.workout.PlanDayStatus
 import edu.bu.reptrack.domain.workout.StarterRoutines
 import edu.bu.reptrack.domain.workout.SuggestedRoutine
+import edu.bu.reptrack.domain.workout.UnfinishedWorkout
 import edu.bu.reptrack.domain.workout.WeekActivity
 import edu.bu.reptrack.domain.workout.WorkoutTemplate
 import edu.bu.reptrack.ui.components.GoalRing
@@ -85,6 +87,7 @@ import edu.bu.reptrack.ui.navigation.Routes
 import edu.bu.reptrack.ui.plan.RoutineNameDialog
 import edu.bu.reptrack.ui.theme.RepTrackTheme
 import edu.bu.reptrack.ui.theme.statStyle
+import java.text.DateFormat
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -95,6 +98,7 @@ import java.util.Locale
 @Composable
 fun WorkoutsRoute(
     onStartWorkout: (routineId: String) -> Unit,
+    onResumeWorkout: (UnfinishedWorkout) -> Unit,
     onStartRun: () -> Unit,
     onSetUpPlan: () -> Unit,
     onOpenPlan: (place: TrainingPlace) -> Unit,
@@ -114,6 +118,8 @@ fun WorkoutsRoute(
         onCreateRoutine = viewModel::createRoutine,
         onAddSuggested = viewModel::addSuggested,
         onCreatedRoutineOpened = viewModel::onCreatedRoutineOpened,
+        onResumeWorkout = onResumeWorkout,
+        onSaveUnfinished = viewModel::saveUnfinished,
         modifier = modifier,
     )
 }
@@ -141,6 +147,10 @@ fun WorkoutsScreen(
     onAddSuggested: (id: String) -> Unit = {},
     /** The new routine was opened, so its id can be forgotten. */
     onCreatedRoutineOpened: () -> Unit = {},
+    /** Picks up the workout that was left unfinished. */
+    onResumeWorkout: (UnfinishedWorkout) -> Unit = {},
+    /** Saves the workout that was left unfinished to history, as it was. */
+    onSaveUnfinished: () -> Unit = {},
 ) {
     var showNewRoutine by rememberSaveable { mutableStateOf(false) }
     var showSuggested by rememberSaveable { mutableStateOf(false) }
@@ -196,6 +206,15 @@ fun WorkoutsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Header(streakDays = state.streakDays, today = state.week.firstOrNull { it.isToday }?.date)
+
+        // A workout left unfinished comes first: its sets are saved and waiting.
+        state.unfinished?.let { unfinished ->
+            UnfinishedCard(
+                unfinished = unfinished,
+                onResume = { onResumeWorkout(unfinished) },
+                onSave = onSaveUnfinished,
+            )
+        }
 
         val profile = state.profile
         if (profile != null) {
@@ -492,6 +511,80 @@ private fun WeekStrip(week: List<DayActivity>) {
                         null
                     },
                 ) {}
+            }
+        }
+    }
+}
+
+/**
+ * A workout that was started but never finished, for example because the app was closed from
+ * recent apps. Resume opens it with its sets; Save puts it in the history as it was.
+ */
+@Composable
+private fun UnfinishedCard(unfinished: UnfinishedWorkout, onResume: () -> Unit, onSave: () -> Unit) {
+    val name = unfinished.session.name
+    // Just the time if it was today, the date if it was before.
+    val lastSet = DateUtils.formatSameDayTime(
+        unfinished.lastSetAt,
+        System.currentTimeMillis(),
+        DateFormat.MEDIUM,
+        DateFormat.SHORT,
+    ).toString()
+    val resumeLabel = stringResource(R.string.workouts_resume_description, name)
+    val saveLabel = stringResource(R.string.workouts_save_unfinished_description, name)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("unfinished_card"),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+    ) {
+        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Overline(stringResource(R.string.workouts_unfinished_label), color = MaterialTheme.colorScheme.primary)
+            Text(
+                text = name,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                text = pluralStringResource(R.plurals.workouts_unfinished_summary, unfinished.setCount, unfinished.setCount, lastSet),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag("unfinished_summary"),
+            )
+            Text(
+                text = stringResource(R.string.workouts_unfinished_message),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(
+                    onClick = onSave,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = saveLabel }
+                        .testTag("save_unfinished"),
+                ) {
+                    Text(stringResource(R.string.workouts_save_unfinished), textAlign = TextAlign.Center)
+                }
+                Button(
+                    onClick = onResume,
+                    modifier = Modifier
+                        .heightIn(min = 52.dp)
+                        .semantics { contentDescription = resumeLabel }
+                        .testTag("resume_workout"),
+                ) {
+                    Icon(painterResource(R.drawable.ic_play), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text(stringResource(R.string.workouts_resume), style = MaterialTheme.typography.titleMedium)
+                }
             }
         }
     }

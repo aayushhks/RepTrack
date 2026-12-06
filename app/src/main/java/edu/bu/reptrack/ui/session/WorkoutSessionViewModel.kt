@@ -112,7 +112,9 @@ data class WorkoutSessionUiState(
 /**
  * Runs one workout. The session row is only created in Room when the first set is logged,
  * so opening a routine and backing out leaves nothing behind. The session id is kept in
- * [SavedStateHandle], so the workout comes back after rotation or the app being killed.
+ * [SavedStateHandle], so the workout comes back after rotation or the app being killed in the
+ * background. If the app is closed for good, the Workouts tab offers to pick the workout up
+ * again: it opens this screen with [Routes.ARG_RESUME_ID], and the saved sets load from Room.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WorkoutSessionViewModel(
@@ -146,10 +148,30 @@ class WorkoutSessionViewModel(
 
     private val routineName: String get() = routine.value?.name.orEmpty()
 
-    private val sessionId: StateFlow<Long?> = savedState.getStateFlow(KEY_SESSION_ID, null)
+    /** The unfinished workout being picked up again, or null for a new one. */
+    private val resumedId: Long? = savedState.get<Long>(Routes.ARG_RESUME_ID)?.takeIf { it > 0 }
 
-    /** When the workout began. In [SavedStateHandle], so the timer carries on after the app is killed. */
-    private val startedAt: Long = savedState.get<Long>(KEY_STARTED_AT) ?: now().also { savedState[KEY_STARTED_AT] = it }
+    private val sessionId: StateFlow<Long?> = savedState.run {
+        // A workout picked up again already has its session, with its sets in it.
+        if (get<Long>(KEY_SESSION_ID) == null && resumedId != null) set(KEY_SESSION_ID, resumedId)
+        getStateFlow(KEY_SESSION_ID, null)
+    }
+
+    /**
+     * When the workout began. In [SavedStateHandle], so the timer carries on after the app is killed.
+     * A workout picked up again keeps the time it first began.
+     */
+    private val startedAt: Long = savedState.get<Long>(KEY_STARTED_AT)
+        ?: (savedState.get<Long>(Routes.ARG_STARTED_AT)?.takeIf { resumedId != null && it > 0 } ?: now())
+            .also { savedState[KEY_STARTED_AT] = it }
+
+    /**
+     * The saved session's name, for a workout picked up again whose routine is gone, for example
+     * deleted since it was left. Null for a new workout, which is named after its routine.
+     */
+    private val sessionName: StateFlow<String?> = (resumedId?.let { id -> repository.observeSession(id).map { it?.name } } ?: flowOf(null))
+        .catch { emit(null) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** Stops two quick taps from creating two sessions. */
     private val sessionLock = Mutex()
@@ -221,8 +243,11 @@ class WorkoutSessionViewModel(
         targets,
         addedExercises,
         history,
-    ) { (sets, local, rest, routine, swapped), targets, added, history ->
-        buildState(sets, local, routine, swapped, targets, added, history).copy(rest = rest)
+        sessionName,
+    ) { (sets, local, rest, routine, swapped), targets, added, history, savedName ->
+        val state = buildState(sets, local, routine, swapped, targets, added, history).copy(rest = rest)
+        // A routine that no longer exists has no name: the saved session still has one.
+        if (state.routineName.isEmpty() && savedName != null) state.copy(routineName = savedName) else state
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,

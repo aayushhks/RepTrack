@@ -31,6 +31,7 @@ import edu.bu.reptrack.domain.workout.SessionSummary
 import edu.bu.reptrack.domain.workout.StarterRoutines
 import edu.bu.reptrack.domain.workout.SuggestedRoutine
 import edu.bu.reptrack.domain.workout.SuggestedRoutines
+import edu.bu.reptrack.domain.workout.UnfinishedWorkout
 import edu.bu.reptrack.domain.workout.WeekActivity
 import edu.bu.reptrack.domain.workout.WeekPlan
 import edu.bu.reptrack.domain.workout.WorkoutTemplate
@@ -76,6 +77,8 @@ data class WorkoutsUiState(
     val createdRoutineId: String? = null,
     /** The last routine could not be saved. */
     val saveFailed: Boolean = false,
+    /** A workout that was started but never finished, for example because the app was closed. Null if none. */
+    val unfinished: UnfinishedWorkout? = null,
 ) {
     /** The plan's other routines, listed under the one up next. */
     val otherRoutines: List<WorkoutTemplate> get() = routines.filter { it.id != nextRoutine?.id }
@@ -99,6 +102,8 @@ class WorkoutsViewModel(
 
     private val chosenPlace = savedState.getStateFlow<String?>(KEY_PLACE, null)
 
+    private val workoutRepository = workouts
+
     private data class Local(val createdRoutineId: String? = null, val saveFailed: Boolean = false)
 
     private val local = MutableStateFlow(Local())
@@ -109,17 +114,22 @@ class WorkoutsViewModel(
         val history: List<SessionSummary>,
         val runs: List<RunSummary>,
         val weights: List<WeightEntry>,
+        val unfinished: UnfinishedWorkout? = null,
     )
 
     private val saved = combine(
-        profileRepository.profile,
-        chosenPlace,
-        // If history can not be read, the plan and routines still show; only the streak,
-        // week strip and goal ring are left empty.
-        workouts.observeHistory().catch { emit(emptyList()) },
-        runs.observeRuns().catch { emit(emptyList()) },
-        weights.observeWeights().catch { emit(emptyList()) },
-    ) { profile, placeName, history, runList, weightList -> Saved(profile, placeName, history, runList, weightList) }
+        combine(
+            profileRepository.profile,
+            chosenPlace,
+            // If history can not be read, the plan and routines still show; only the streak,
+            // week strip and goal ring are left empty.
+            workouts.observeHistory().catch { emit(emptyList()) },
+            runs.observeRuns().catch { emit(emptyList()) },
+            weights.observeWeights().catch { emit(emptyList()) },
+        ) { profile, placeName, history, runList, weightList -> Saved(profile, placeName, history, runList, weightList) },
+        // If it can not be read, the tab just does not offer to pick a workout up again.
+        workouts.observeUnfinished().catch { emit(null) },
+    ) { saved, unfinished -> saved.copy(unfinished = unfinished) }
 
     val uiState: StateFlow<WorkoutsUiState> = combine(
         saved,
@@ -128,7 +138,7 @@ class WorkoutsViewModel(
         planRepository.observeTrainingDays().catch { emit(emptySet()) },
         planRepository.observeCustomPlan().catch { emit(CustomPlan()) },
         local,
-    ) { (profile, placeName, history, runList, weightList), edits, chosenDays, custom, mine ->
+    ) { (profile, placeName, history, runList, weightList, unfinished), edits, chosenDays, custom, mine ->
         // A place picked on this screen wins over the one saved in the profile.
         val place = placeName?.let { TrainingPlace.valueOf(it) } ?: profile?.place ?: TrainingPlace.GYM
         val workoutTimes = history.map { it.session.finishedAt ?: it.session.startedAt }
@@ -174,6 +184,7 @@ class WorkoutsViewModel(
             },
             createdRoutineId = mine.createdRoutineId,
             saveFailed = mine.saveFailed,
+            unfinished = unfinished,
         )
     }.stateIn(
             scope = viewModelScope,
@@ -196,6 +207,23 @@ class WorkoutsViewModel(
     fun addSuggested(id: String) {
         val suggested = SuggestedRoutines.find(id) ?: return
         addToPlan(NewRoutine(suggested.name, suggested.exercises))
+    }
+
+    /**
+     * Saves the unfinished workout to history as it was, ending at its last set, instead of
+     * picking it up again. If that fails, the card stays, so the user can try again.
+     */
+    fun saveUnfinished() {
+        val id = uiState.value.unfinished?.session?.id ?: return
+        viewModelScope.launch {
+            try {
+                workoutRepository.saveUnfinished(id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // Nothing changed, and the card is still there to try again.
+            }
+        }
     }
 
     /** The screen opened the new routine. */

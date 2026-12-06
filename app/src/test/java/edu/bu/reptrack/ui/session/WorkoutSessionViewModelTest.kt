@@ -726,4 +726,96 @@ class WorkoutSessionViewModelTest {
 
         assertNull(watch.latest)
     }
+
+    // ---- Picking up an unfinished workout ----
+
+    /** A workout left unfinished at 1 000 ms with two squat sets, like after the app was closed from recent apps. */
+    private suspend fun leftUnfinished(routineId: String? = "full_body_a", name: String = "Full body A"): Long {
+        val id = repository.startSession(routineId, name)
+        repository.addSet(id, "Squat", 60f, 10)
+        repository.addSet(id, "Squat", 60f, 8)
+        return id
+    }
+
+    private fun resume(id: Long, startedAt: Long = 1_000L, routineId: String = "full_body_a") =
+        WorkoutSessionViewModel(
+            repository,
+            SavedStateHandle(
+                mapOf(Routes.ARG_ROUTINE_ID to routineId, Routes.ARG_RESUME_ID to id, Routes.ARG_STARTED_AT to startedAt),
+            ),
+            plan,
+        ) { clock }
+
+    @Test
+    fun resuming_showsTheSavedSets_andKeepsTheStartTime() = runTest {
+        val id = leftUnfinished()
+        clock = 3_600_000L
+
+        val viewModel = resume(id)
+        advanceUntilIdle()
+
+        assertEquals(listOf(10, 8), viewModel.squat().sets.map { it.reps })
+        assertEquals(2, viewModel.uiState.value.setCount)
+        assertTrue(viewModel.uiState.value.canFinish)
+        // The timer carries on from when the workout first began, not from now.
+        assertEquals(1_000L, viewModel.uiState.value.startedAt)
+    }
+
+    @Test
+    fun resuming_addsNewSetsToTheSameWorkout() = runTest {
+        val id = leftUnfinished()
+        val viewModel = resume(id)
+        advanceUntilIdle()
+
+        viewModel.log("Squat", "60", "6")
+        advanceUntilIdle()
+
+        assertEquals(1, repository.allSessions.size)
+        assertEquals(listOf(1, 2, 3), viewModel.squat().sets.map { it.setNumber })
+    }
+
+    @Test
+    fun resuming_thenFinishing_savesItToHistory() = runTest {
+        val id = leftUnfinished()
+        val viewModel = resume(id)
+        advanceUntilIdle()
+        clock = 5_000L
+
+        viewModel.finish()
+        advanceUntilIdle()
+
+        assertEquals(SessionOutcome.FINISHED, viewModel.uiState.value.outcome)
+        assertEquals(5_000L, repository.allSessions.single().finishedAt)
+    }
+
+    @Test
+    fun resumingAFreeWorkout_showsItsExercisesFromTheSets() = runTest {
+        val id = leftUnfinished(routineId = null, name = "Workout")
+
+        val viewModel = resume(id, routineId = Routes.FREE_WORKOUT)
+        advanceUntilIdle()
+
+        assertEquals(listOf("Squat"), viewModel.uiState.value.exercises.map { it.name })
+    }
+
+    @Test
+    fun resuming_aWorkoutWhoseRoutineIsGone_showsItsSavedName() = runTest {
+        val id = leftUnfinished(routineId = "custom_9", name = "Leg day")
+
+        val viewModel = resume(id, routineId = "custom_9")
+        advanceUntilIdle()
+
+        assertEquals("Leg day", viewModel.uiState.value.routineName)
+        assertEquals(listOf("Squat"), viewModel.uiState.value.exercises.map { it.name })
+    }
+
+    @Test
+    fun aNewWorkout_ignoresTheResumeDefaults() = runTest {
+        // Navigation fills in -1 when the workout is not picked up again.
+        val viewModel = newViewModel(mapOf(Routes.ARG_RESUME_ID to -1L, Routes.ARG_STARTED_AT to -1L))
+
+        assertEquals(1_000L, viewModel.uiState.value.startedAt)
+        assertEquals(0, viewModel.uiState.value.setCount)
+        assertTrue(repository.allSessions.isEmpty())
+    }
 }

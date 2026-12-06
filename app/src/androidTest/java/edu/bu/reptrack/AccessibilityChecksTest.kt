@@ -44,6 +44,7 @@ import edu.bu.reptrack.domain.workout.SessionSummary
 import edu.bu.reptrack.domain.workout.StarterRoutines
 import edu.bu.reptrack.domain.workout.WeekActivity
 import edu.bu.reptrack.domain.workout.WeekPlan
+import edu.bu.reptrack.domain.workout.UnfinishedWorkout
 import edu.bu.reptrack.domain.workout.WorkoutSession
 import edu.bu.reptrack.domain.workout.WorkoutTemplate
 import edu.bu.reptrack.ui.auth.SignInScreen
@@ -189,8 +190,8 @@ class AccessibilityChecksTest {
     }
 
     @Composable
-    private fun Workouts() = WorkoutsScreen(
-        state = workoutsState(),
+    private fun Workouts(state: WorkoutsUiState = workoutsState()) = WorkoutsScreen(
+        state = state,
         onPlaceSelected = {},
         onStartWorkout = {},
         onStartRun = {},
@@ -222,6 +223,21 @@ class AccessibilityChecksTest {
 
     @Test
     fun workouts_largestFont() = check(fontScale = 2f) { Workouts() }
+
+    /** A workout left unfinished, with Resume and Save, in the dark theme and at the largest font. */
+    private fun withUnfinished() = workoutsState().copy(
+        unfinished = UnfinishedWorkout(
+            session = WorkoutSession(9, "upper", "Upper body", startedAt = now, finishedAt = null),
+            setCount = 5,
+            lastSetAt = now + 30 * 60_000L,
+        ),
+    )
+
+    @Test
+    fun workouts_withAnUnfinishedWorkout() = check { Workouts(withUnfinished()) }
+
+    @Test
+    fun workouts_withAnUnfinishedWorkout_largestFont() = check(fontScale = 2f) { Workouts(withUnfinished()) }
 
     // ---- Progress ----
 

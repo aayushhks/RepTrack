@@ -217,4 +217,71 @@ class RoomWorkoutRepositoryTest {
         assertEquals(100f * (1f + 5 / 30f), history.bestE1rmKg!!, 0.01f)
         assertNull(repository.liftHistory(listOf("Plank")).getValue("Plank").lastAt)
     }
+
+    // ---- Workouts left unfinished ----
+
+    @Test
+    fun unfinished_isTheWorkoutWithSets_thatWasNeverFinished() = runTest {
+        val done = repository.startSession("a", "Done")
+        addSet(done, "Squat", 80f, 5)
+        repository.finishSession(done)
+        val left = repository.startSession("b", "Left")
+        addSet(left, "Bench press", 60f, 8)
+        addSet(left, "Bench press", 60f, 6)
+        val lastSetAt = time
+
+        val unfinished = repository.observeUnfinished().first()
+
+        assertEquals(left, unfinished!!.session.id)
+        assertEquals("Left", unfinished.session.name)
+        assertEquals(2, unfinished.setCount)
+        assertEquals(lastSetAt, unfinished.lastSetAt)
+    }
+
+    @Test
+    fun unfinished_isNull_whenTheOnlyOpenWorkoutHasNoSets() = runTest {
+        repository.startSession("a", "Empty")
+
+        assertNull(repository.observeUnfinished().first())
+    }
+
+    @Test
+    fun savingAnUnfinishedWorkout_endsItAtItsLastSet_andPutsItInTheHistory() = runTest {
+        val left = repository.startSession("a", "Left")
+        addSet(left, "Squat", 80f, 5)
+        val lastSetAt = time
+        time = 90_000_000L
+
+        repository.saveUnfinished(left)
+
+        assertNull(repository.observeUnfinished().first())
+        val saved = repository.observeHistory().first().single()
+        assertEquals("Left", saved.session.name)
+        assertEquals(lastSetAt, saved.session.finishedAt)
+        assertEquals(1, saved.setCount)
+    }
+
+    @Test
+    fun savingAnUnfinishedWorkoutWithNoSets_deletesIt() = runTest {
+        val empty = repository.startSession("a", "Empty")
+
+        repository.saveUnfinished(empty)
+
+        assertNull(repository.observeSession(empty).first())
+    }
+
+    @Test
+    fun startingANewWorkout_savesTheUnfinishedOne_soNoSetIsLost() = runTest {
+        val left = repository.startSession("a", "Left")
+        addSet(left, "Squat", 80f, 5)
+        val lastSetAt = time
+        time = 50_000L
+
+        val next = repository.startSession("b", "Next")
+
+        val saved = repository.observeSession(left).first()
+        assertEquals(lastSetAt, saved!!.finishedAt)
+        assertEquals(1, repository.observeSets(left).first().size)
+        assertNull(repository.observeSession(next).first()!!.finishedAt)
+    }
 }

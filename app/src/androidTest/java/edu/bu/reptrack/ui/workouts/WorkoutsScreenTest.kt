@@ -2,6 +2,7 @@ package edu.bu.reptrack.ui.workouts
 
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -18,7 +19,9 @@ import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.profile.UserProfile
 import edu.bu.reptrack.domain.workout.StarterRoutines
 import edu.bu.reptrack.domain.workout.SuggestedRoutines
+import edu.bu.reptrack.domain.workout.UnfinishedWorkout
 import edu.bu.reptrack.domain.workout.WeekActivity
+import edu.bu.reptrack.domain.workout.WorkoutSession
 import edu.bu.reptrack.domain.workout.WorkoutTemplate
 import edu.bu.reptrack.ui.theme.RepTrackTheme
 import java.time.LocalDate
@@ -45,6 +48,8 @@ class WorkoutsScreenTest {
     private var createdName: String? = null
     private var addedSuggestion: String? = null
     private var createdOpened = false
+    private var resumed: UnfinishedWorkout? = null
+    private var savedUnfinished = false
 
     private fun show(state: WorkoutsUiState) {
         composeRule.setContent {
@@ -60,6 +65,8 @@ class WorkoutsScreenTest {
                     onCreateRoutine = { createdName = it },
                     onAddSuggested = { addedSuggestion = it },
                     onCreatedRoutineOpened = { createdOpened = true },
+                    onResumeWorkout = { resumed = it },
+                    onSaveUnfinished = { savedUnfinished = true },
                 )
             }
         }
@@ -235,5 +242,46 @@ class WorkoutsScreenTest {
         composeRule.onNodeWithTag("start_custom_1").assertExists()
         composeRule.onNodeWithTag("open_custom_2").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("start_custom_2").assertDoesNotExist()
+    }
+
+    // ---- A workout left unfinished ----
+
+    private val leftUnfinished = UnfinishedWorkout(
+        session = WorkoutSession(9, "custom_3", "Leg day", startedAt = System.currentTimeMillis() - 40 * 60_000L, finishedAt = null),
+        setCount = 3,
+        lastSetAt = System.currentTimeMillis() - 10 * 60_000L,
+    )
+
+    @Test
+    fun noUnfinishedWorkout_showsNoCard() {
+        show(stateFor(UserProfile(178f, 82f, 76f, FitnessGoal.BUILD_MUSCLE, TrainingPlace.GYM)))
+
+        composeRule.onNodeWithTag("unfinished_card").assertDoesNotExist()
+    }
+
+    @Test
+    fun unfinishedWorkout_showsItsNameAndSets_andResumeOpensIt() {
+        show(stateFor(UserProfile(178f, 82f, 76f, FitnessGoal.BUILD_MUSCLE, TrainingPlace.GYM)).copy(unfinished = leftUnfinished))
+
+        composeRule.onNodeWithTag("unfinished_card").assertIsDisplayed()
+        composeRule.onNodeWithText("Leg day").assertIsDisplayed()
+        composeRule.onNodeWithTag("unfinished_summary").assertTextContains("3 sets, the last at", substring = true)
+        composeRule.onNodeWithTag("resume_workout")
+            .assertContentDescriptionEquals("Resume Leg day")
+            .performClick()
+
+        assertEquals(leftUnfinished, resumed)
+    }
+
+    @Test
+    fun unfinishedWorkout_canBeSavedToHistory_instead() {
+        show(stateFor(profile = null).copy(unfinished = leftUnfinished))
+
+        composeRule.onNodeWithTag("save_unfinished")
+            .assertContentDescriptionEquals("Save Leg day to your history as it is")
+            .performClick()
+
+        assertTrue(savedUnfinished)
+        assertEquals(null, resumed)
     }
 }

@@ -26,6 +26,13 @@ data class FinishedSetRow(
     val reps: Int,
 )
 
+/** A workout that was never finished, with how many sets it has and when the last one was logged. */
+data class UnfinishedSessionRow(
+    @Embedded val session: WorkoutSessionEntity,
+    @ColumnInfo(name = "set_count") val setCount: Int,
+    @ColumnInfo(name = "last_set_at") val lastSetAt: Long,
+)
+
 /**
  * Raw database access. It is an abstract class, not an interface, so the multi-step
  * operations can be @Transaction functions: they either fully happen or not at all.
@@ -50,6 +57,24 @@ abstract class WorkoutDao {
     @Query("DELETE FROM workout_sessions WHERE id = :sessionId")
     abstract suspend fun deleteSession(sessionId: Long)
 
+    @Query("SELECT * FROM workout_sessions WHERE finished_at IS NULL")
+    abstract suspend fun unfinishedSessions(): List<WorkoutSessionEntity>
+
+    /**
+     * Unfinished sessions that have sets, the one with the latest set first. A session with no
+     * sets is left out: there is nothing in it to pick up again.
+     */
+    @Query(
+        "SELECT s.id, s.routine_id, s.name, s.started_at, s.finished_at, " +
+            "COUNT(t.id) AS set_count, MAX(t.logged_at) AS last_set_at " +
+            "FROM workout_sessions s " +
+            "JOIN workout_sets t ON t.session_id = s.id " +
+            "WHERE s.finished_at IS NULL " +
+            "GROUP BY s.id " +
+            "ORDER BY last_set_at DESC, s.id DESC",
+    )
+    abstract fun observeUnfinished(): Flow<List<UnfinishedSessionRow>>
+
     // ---- Sets ----
 
     @Insert
@@ -63,6 +88,9 @@ abstract class WorkoutDao {
 
     @Query("SELECT COUNT(*) FROM workout_sets WHERE session_id = :sessionId")
     abstract suspend fun countSetsInSession(sessionId: Long): Int
+
+    @Query("SELECT MAX(logged_at) FROM workout_sets WHERE session_id = :sessionId")
+    abstract suspend fun lastSetAt(sessionId: Long): Long?
 
     @Query("SELECT COUNT(*) FROM workout_sets WHERE session_id = :sessionId AND exercise_name = :exerciseName")
     abstract suspend fun countSetsOfExercise(sessionId: Long, exerciseName: String): Int
@@ -142,6 +170,32 @@ abstract class WorkoutDao {
         getSetsOfExercise(set.sessionId, set.exerciseName).forEachIndexed { index, remaining ->
             val expected = index + 1
             if (remaining.setNumber != expected) updateSetNumber(remaining.id, expected)
+        }
+    }
+
+    /**
+     * Starts a new session. Any workout left unfinished is saved to history first, ending at its
+     * last set, so its sets are never lost and at most one workout is ever unfinished.
+     */
+    @Transaction
+    open suspend fun startSession(session: WorkoutSessionEntity): Long {
+        unfinishedSessions().forEach { saveAsItWas(it.id) }
+        return insertSession(session)
+    }
+
+    /**
+     * Saves an unfinished session to history as it was: it ends when its last set was logged.
+     * A session with no sets is deleted instead. A finished session is left as it is.
+     */
+    @Transaction
+    open suspend fun saveAsItWas(sessionId: Long) {
+        val session = getSession(sessionId) ?: return
+        if (session.finishedAt != null) return
+        val lastSetAt = lastSetAt(sessionId)
+        if (lastSetAt == null) {
+            deleteSession(sessionId)
+        } else {
+            markFinished(sessionId, maxOf(lastSetAt, session.startedAt))
         }
     }
 

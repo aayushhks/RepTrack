@@ -102,6 +102,19 @@
     <!-- Read by TalkBack for the Exercises button on the Up next card. Example: "See and edit the exercises of Upper body" -->
     <string name="workouts_edit_routine_description">See and edit the exercises of %1$s</string>
     <string name="workouts_open_routine">See exercises</string>
+    <string name="workouts_unfinished_label">Unfinished workout</string>
+    <!-- Example: "5 sets, the last at 9:41 AM". The time is a date when it was not today. -->
+    <plurals name="workouts_unfinished_summary">
+        <item quantity="one">%1$d set, the last at %2$s</item>
+        <item quantity="other">%1$d sets, the last at %2$s</item>
+    </plurals>
+    <string name="workouts_unfinished_message">The app closed before you finished. Your sets are saved.</string>
+    <string name="workouts_resume">Resume</string>
+    <!-- Read by TalkBack. Example: "Resume Push day" -->
+    <string name="workouts_resume_description">Resume %1$s</string>
+    <string name="workouts_save_unfinished">Save to history</string>
+    <!-- Read by TalkBack. Example: "Save Push day to your history as it is" -->
+    <string name="workouts_save_unfinished_description">Save %1$s to your history as it is</string>
 
     <!-- Week plan, a workout and its exercises, and the catalog picker to add or swap one -->
     <string name="plan_title">Week plan</string>

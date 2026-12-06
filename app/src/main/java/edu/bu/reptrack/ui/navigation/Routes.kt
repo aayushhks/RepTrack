@@ -11,9 +11,21 @@ object Routes {
     // its own back stack: Workouts home, then a workout session on top.
     const val WORKOUTS_HOME = "workouts_home"
     const val ARG_ROUTINE_ID = "routineId"
-    const val WORKOUT_SESSION = "workout_session/{$ARG_ROUTINE_ID}"
+
+    /**
+     * A workout. [ARG_RESUME_ID] and [ARG_STARTED_AT] are set only to pick up a workout that was
+     * left unfinished: its saved session and when it began, so the timer carries on from there.
+     */
+    const val ARG_RESUME_ID = "resumeId"
+    const val ARG_STARTED_AT = "startedAt"
+    const val WORKOUT_SESSION =
+        "workout_session/{$ARG_ROUTINE_ID}?$ARG_RESUME_ID={$ARG_RESUME_ID}&$ARG_STARTED_AT={$ARG_STARTED_AT}"
 
     fun workoutSession(routineId: String) = "workout_session/$routineId"
+
+    /** Picks up an unfinished workout. A free workout has no routine, so it opens as [FREE_WORKOUT]. */
+    fun resumeWorkout(routineId: String?, sessionId: Long, startedAt: Long) =
+        "workout_session/${routineId ?: FREE_WORKOUT}?$ARG_RESUME_ID=$sessionId&$ARG_STARTED_AT=$startedAt"
 
     /** The id of a workout that starts with no exercises: the user adds them as they go. */
     const val FREE_WORKOUT = "free"

@@ -260,6 +260,12 @@ fun RepTrackNavHost(
                     composable(Routes.WORKOUTS_HOME) {
                         WorkoutsRoute(
                             onStartWorkout = { routineId -> navController.navigate(Routes.workoutSession(routineId)) },
+                            onResumeWorkout = { unfinished ->
+                                val session = unfinished.session
+                                navController.navigate(Routes.resumeWorkout(session.routineId, session.id, session.startedAt)) {
+                                    launchSingleTop = true
+                                }
+                            },
                             onStartRun = { navController.navigate(Routes.RUN) { launchSingleTop = true } },
                             onSetUpPlan = { navController.navigate(Routes.GOAL_SETUP) },
                             onOpenPlan = { place -> navController.navigate(Routes.weekPlan(place.name)) { launchSingleTop = true } },
@@ -362,7 +368,18 @@ fun RepTrackNavHost(
                     // when you swipe back, like other Android apps.
                     composable(
                         route = Routes.WORKOUT_SESSION,
-                        arguments = listOf(navArgument(Routes.ARG_ROUTINE_ID) { type = NavType.StringType }),
+                        arguments = listOf(
+                            navArgument(Routes.ARG_ROUTINE_ID) { type = NavType.StringType },
+                            // Only set when picking up an unfinished workout.
+                            navArgument(Routes.ARG_RESUME_ID) {
+                                type = NavType.LongType
+                                defaultValue = -1L
+                            },
+                            navArgument(Routes.ARG_STARTED_AT) {
+                                type = NavType.LongType
+                                defaultValue = -1L
+                            },
+                        ),
                         enterTransition = { slideInFromRight() },
                         popExitTransition = { slideOutToRight() },
                     ) { entry ->
