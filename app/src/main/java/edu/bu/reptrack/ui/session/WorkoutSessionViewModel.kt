@@ -9,6 +9,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import edu.bu.reptrack.RepTrackApplication
 import edu.bu.reptrack.data.plan.PlanRepository
+import edu.bu.reptrack.data.watch.NoWatch
+import edu.bu.reptrack.data.watch.WatchSync
 import edu.bu.reptrack.data.workout.WorkoutRepository
 import edu.bu.reptrack.domain.units.UnitPrefs
 import edu.bu.reptrack.domain.units.Units
@@ -38,7 +40,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -117,6 +121,8 @@ class WorkoutSessionViewModel(
     plan: PlanRepository,
     /** The units the user picked: typed weights are read in them and shown back in them. */
     units: Flow<UnitPrefs> = flowOf(UnitPrefs()),
+    /** A paired watch, which shows the workout and can skip the rest. */
+    private val watch: WatchSync = NoWatch,
     private val now: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
@@ -230,6 +236,23 @@ class WorkoutSessionViewModel(
             emptyMap(),
         ),
     )
+
+    init {
+        // The watch shows what the workout screen shows, and its "Skip rest" works like the one here.
+        uiState
+            .map { watchWorkoutOf(it, weightUnit.value) }
+            .distinctUntilChanged()
+            .onEach { watch.show(it) }
+            .launchIn(viewModelScope)
+        watch.skipRest
+            .onEach { skipRest() }
+            .launchIn(viewModelScope)
+    }
+
+    override fun onCleared() {
+        // Leaving the workout in any way clears it from the watch.
+        watch.show(null)
+    }
 
     private data class Inputs(
         val sets: List<LoggedSet>,
@@ -533,6 +556,7 @@ class WorkoutSessionViewModel(
                     createSavedStateHandle(),
                     app.container.planRepository,
                     units = app.container.profileRepository.units,
+                    watch = app.container.watchSync,
                 )
             }
         }

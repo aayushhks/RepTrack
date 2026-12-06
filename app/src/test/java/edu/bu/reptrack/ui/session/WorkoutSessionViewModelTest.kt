@@ -7,11 +7,13 @@ import edu.bu.reptrack.domain.units.WeightUnit
 import edu.bu.reptrack.domain.workout.PastSet
 import edu.bu.reptrack.domain.workout.Rest
 import edu.bu.reptrack.testing.FakePlanRepository
+import edu.bu.reptrack.testing.FakeWatchSync
 import edu.bu.reptrack.testing.FakeWorkoutRepository
 import edu.bu.reptrack.testing.MainDispatcherRule
 import edu.bu.reptrack.ui.navigation.Routes
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -670,5 +672,58 @@ class WorkoutSessionViewModelTest {
         val again = WorkoutSessionViewModel(repository, savedState, plan) { clock }
 
         assertEquals(1_000L, again.uiState.value.startedAt)
+    }
+
+    // ---- The watch ----
+
+    private fun TestScope.withWatch(): Pair<WorkoutSessionViewModel, FakeWatchSync> {
+        val watch = FakeWatchSync()
+        val viewModel = WorkoutSessionViewModel(repository, SavedStateHandle(mapOf("routineId" to "full_body_a")), plan, watch = watch) { clock }
+        return viewModel to watch
+    }
+
+    @Test
+    fun theWatch_showsTheWorkout_andFollowsTheSets() = runTest {
+        val (viewModel, watch) = withWatch()
+        advanceUntilIdle()
+
+        assertEquals("Full body A", watch.latest!!.routineName)
+        assertEquals("Squat", watch.latest!!.exercise)
+        assertEquals("Bench press", watch.latest!!.upNext)
+
+        viewModel.log("Bench press", "60", "8")
+        advanceUntilIdle()
+
+        assertEquals("Bench press", watch.latest!!.exercise)
+        assertEquals(60f, watch.latest!!.lastWeight)
+        assertEquals(8, watch.latest!!.lastReps)
+        assertEquals(1, watch.latest!!.totalSets)
+        assertEquals("Squat", watch.latest!!.upNext)
+    }
+
+    @Test
+    fun skipRest_onTheWatch_skipsItOnThePhone() = runTest {
+        val (viewModel, watch) = withWatch()
+        viewModel.startRest(90)
+        advanceUntilIdle()
+        assertEquals(clock + 90_000L, watch.latest!!.restEndsAt)
+
+        watch.tapSkipRest()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.rest)
+        assertNull(watch.latest!!.restEndsAt)
+    }
+
+    @Test
+    fun finishing_clearsTheWatch() = runTest {
+        val (viewModel, watch) = withWatch()
+        viewModel.log("Squat", "100", "5")
+        advanceUntilIdle()
+
+        viewModel.finish()
+        advanceUntilIdle()
+
+        assertNull(watch.latest)
     }
 }

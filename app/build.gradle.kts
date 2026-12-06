@@ -83,6 +83,8 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.play.services.location)
+    // Sends the workout to a paired Wear OS watch.
+    implementation(libs.play.services.wearable)
     implementation(libs.maplibre.android)
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)
