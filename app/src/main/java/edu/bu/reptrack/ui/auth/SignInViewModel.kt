@@ -13,13 +13,17 @@ import edu.bu.reptrack.data.auth.AuthRepository
 import edu.bu.reptrack.data.auth.AuthResult
 import edu.bu.reptrack.data.profile.ProfileRepository
 import edu.bu.reptrack.domain.auth.CredentialsValidator
+import edu.bu.reptrack.domain.backup.RestoreResult
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The screen has two modes, switched with a text button. */
 enum class SignInMode { SIGN_IN, CREATE_ACCOUNT }
@@ -34,18 +38,27 @@ data class SignInUiState(
     /** Set when Firebase said no. Cleared as soon as the user edits a field. */
     val authError: AuthError? = null,
     val isLoading: Boolean = false,
+    /** Signed in, and bringing back the account's profile and workouts from its backup. */
+    val isRestoring: Boolean = false,
     val isDone: Boolean = false,
+    /** Once [isDone]: true when the user still has to set up their goal, false when that is done. */
+    val needsSetup: Boolean = true,
 )
 
 /**
  * Holds the sign-in form. The email and the mode live in [SavedStateHandle], so they survive
  * rotation and the app being killed in the background. The password does NOT: saved state is
  * written to disk-backed storage, so the password only lives in memory, in this ViewModel.
+ *
+ * Signing in to an account that already exists brings back its backup first: on a new phone, or
+ * after the app was reinstalled, the profile comes back and goal setup is not asked again.
  */
 class SignInViewModel(
     private val authRepository: AuthRepository,
     private val profileRepository: ProfileRepository,
     private val savedState: SavedStateHandle,
+    /** Brings back what the signed-in account has in its backup. */
+    private val restoreBackup: suspend () -> RestoreResult = { RestoreResult.NothingToRestore },
 ) : ViewModel() {
 
     private val email = savedState.getStateFlow(KEY_EMAIL, "")
@@ -58,7 +71,9 @@ class SignInViewModel(
         val passwordTooShort: Boolean = false,
         val authError: AuthError? = null,
         val isLoading: Boolean = false,
+        val isRestoring: Boolean = false,
         val isDone: Boolean = false,
+        val needsSetup: Boolean = true,
     )
 
     private val inMemory = MutableStateFlow(InMemory())
@@ -114,9 +129,31 @@ class SignInViewModel(
                 authRepository.createAccount(emailText, password)
             }
             when (result) {
-                AuthResult.Success -> inMemory.update { it.copy(isLoading = false, isDone = true, password = "") }
+                AuthResult.Success -> {
+                    // A new account has no backup yet, so only signing in looks for one.
+                    if (signingIn) restoreQuietly()
+                    val needsSetup = !profileRepository.isSetupDone.first()
+                    inMemory.update {
+                        it.copy(isLoading = false, isRestoring = false, isDone = true, needsSetup = needsSetup, password = "")
+                    }
+                }
                 is AuthResult.Failure -> inMemory.update { it.copy(isLoading = false, authError = result.error) }
             }
+        }
+    }
+
+    /**
+     * Brings back the account's backup, which holds its profile. If it fails or takes too long,
+     * the user just goes on to goal setup as before, and can restore later from Profile.
+     */
+    private suspend fun restoreQuietly() {
+        inMemory.update { it.copy(isRestoring = true) }
+        try {
+            withTimeoutOrNull(RESTORE_TIMEOUT_MS) { restoreBackup() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // Nothing came back: setup is asked, as for a new account.
         }
     }
 
@@ -124,7 +161,8 @@ class SignInViewModel(
     fun skip() {
         viewModelScope.launch {
             profileRepository.skipSignIn()
-            inMemory.update { it.copy(isDone = true) }
+            val needsSetup = !profileRepository.isSetupDone.first()
+            inMemory.update { it.copy(isDone = true, needsSetup = needsSetup) }
         }
     }
 
@@ -138,12 +176,17 @@ class SignInViewModel(
         passwordTooShort = memory.passwordTooShort,
         authError = memory.authError,
         isLoading = memory.isLoading,
+        isRestoring = memory.isRestoring,
         isDone = memory.isDone,
+        needsSetup = memory.needsSetup,
     )
 
     companion object {
         private const val KEY_EMAIL = "email"
         private const val KEY_MODE = "mode"
+
+        /** How long signing in waits for the backup before going on without it. */
+        private const val RESTORE_TIMEOUT_MS = 15_000L
 
         val Factory = viewModelFactory {
             initializer {
@@ -152,6 +195,7 @@ class SignInViewModel(
                     app.container.authRepository,
                     app.container.profileRepository,
                     createSavedStateHandle(),
+                    restoreBackup = { app.container.backupRepository.restore() },
                 )
             }
         }

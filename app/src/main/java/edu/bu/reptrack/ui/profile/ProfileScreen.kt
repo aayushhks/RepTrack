@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -64,11 +62,9 @@ import edu.bu.reptrack.domain.profile.UserProfile
 import edu.bu.reptrack.ui.units.heightText
 import edu.bu.reptrack.ui.units.weightText
 import edu.bu.reptrack.domain.settings.ThemeMode
-import edu.bu.reptrack.domain.units.DistanceUnit
-import edu.bu.reptrack.domain.units.HeightUnit
 import edu.bu.reptrack.domain.units.UnitPrefs
-import edu.bu.reptrack.domain.units.WeightUnit
 import edu.bu.reptrack.ui.components.Overline
+import edu.bu.reptrack.ui.components.UnitsPicker
 import edu.bu.reptrack.ui.components.readableWidth
 import edu.bu.reptrack.ui.components.labelRes
 import edu.bu.reptrack.ui.progress.formatWorkoutDate
@@ -353,89 +349,6 @@ private fun formatBackupTime(millis: Long): String =
     DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
         .withLocale(Locale.getDefault())
         .format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
-
-/** Weight, height and distance units side by side (they wrap on a narrow screen or a big font). Saved right away. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun UnitsPicker(units: UnitPrefs, onChange: (UnitPrefs) -> Unit) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.testTag("units_picker"),
-    ) {
-        UnitRow(
-            label = R.string.profile_units_weight,
-            tag = "units_weight",
-            options = listOf(
-                WeightUnit.KG to R.string.profile_unit_kg,
-                WeightUnit.LB to R.string.profile_unit_lb,
-            ),
-            selected = units.weight,
-            onSelect = { onChange(units.copy(weight = it)) },
-        )
-        UnitRow(
-            label = R.string.profile_units_height,
-            tag = "units_height",
-            options = listOf(
-                HeightUnit.CM to R.string.profile_unit_cm,
-                HeightUnit.FT_IN to R.string.profile_unit_ft_in,
-            ),
-            selected = units.height,
-            onSelect = { onChange(units.copy(height = it)) },
-        )
-        UnitRow(
-            label = R.string.profile_units_distance,
-            tag = "units_distance",
-            options = listOf(
-                DistanceUnit.KM to R.string.profile_unit_km,
-                DistanceUnit.MI to R.string.profile_unit_mi,
-            ),
-            selected = units.distance,
-            onSelect = { onChange(units.copy(distance = it)) },
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun <T> UnitRow(
-    @StringRes label: Int,
-    tag: String,
-    options: List<Pair<T, Int>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = stringResource(label),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        SingleChoiceSegmentedButtonRow {
-            options.forEachIndexed { index, (value, text) ->
-                SegmentedButton(
-                    selected = selected == value,
-                    onClick = { onSelect(value) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-                    colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        activeBorderColor = MaterialTheme.colorScheme.primaryContainer,
-                        inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
-                    icon = {},
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("${tag}_${index}"),
-                ) {
-                    Text(stringResource(text))
-                }
-            }
-        }
-    }
-}
 
 /** Dark, light, or follow the phone. Dark is the default look of the app. */
 @OptIn(ExperimentalMaterial3Api::class)

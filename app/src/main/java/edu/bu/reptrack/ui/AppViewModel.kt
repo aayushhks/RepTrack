@@ -27,9 +27,9 @@ class AppViewModel(
     val themeMode: StateFlow<ThemeMode> = profileRepository.themeMode
         .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.DARK)
 
-    /** The units the user picked. Metric until DataStore answers. */
+    /** The units the user picked. Pounds, feet and miles until DataStore answers, like a new user's. */
     val units: StateFlow<UnitPrefs> = profileRepository.units
-        .stateIn(viewModelScope, SharingStarted.Eagerly, UnitPrefs())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UnitPrefs.US)
 
     /** Null while DataStore is still being read, then true or false. */
     val isSetupDone: StateFlow<Boolean?> = profileRepository.isSetupDone

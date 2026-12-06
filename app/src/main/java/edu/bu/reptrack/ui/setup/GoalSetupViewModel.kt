@@ -21,6 +21,7 @@ import edu.bu.reptrack.domain.profile.formatKg
 import edu.bu.reptrack.domain.units.HeightUnit
 import edu.bu.reptrack.domain.units.UnitPrefs
 import edu.bu.reptrack.domain.units.Units
+import edu.bu.reptrack.domain.units.WeightUnit
 import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,7 +65,8 @@ data class GoalSetupUiState(
  * A new weight also goes into the weight log, so the chart on Progress starts at setup.
  *
  * The user types in the units picked in settings (kg or lb, cm or feet and inches); the profile
- * is always saved in kg and cm.
+ * is always saved in kg and cm. A new user picks their units here, at the top of the form, and
+ * they start as pounds, feet and miles.
  */
 class GoalSetupViewModel(
     private val repository: ProfileRepository,
@@ -74,7 +76,13 @@ class GoalSetupViewModel(
     private val units: Flow<UnitPrefs> = flowOf(UnitPrefs()),
 ) : ViewModel() {
 
-    private val unitPrefs: StateFlow<UnitPrefs> = units.stateIn(viewModelScope, SharingStarted.Eagerly, UnitPrefs())
+    private val savedUnits: StateFlow<UnitPrefs> = units.stateIn(viewModelScope, SharingStarted.Eagerly, UnitPrefs.US)
+
+    /** Units picked on this screen. They show at once, while they are being saved. */
+    private val chosenUnits = MutableStateFlow<UnitPrefs?>(null)
+
+    private val unitPrefs: StateFlow<UnitPrefs> = combine(savedUnits, chosenUnits) { saved, chosen -> chosen ?: saved }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, savedUnits.value)
 
     private val height = savedState.getStateFlow(KEY_HEIGHT, "")
     private val feet = savedState.getStateFlow(KEY_FEET, "")
@@ -148,6 +156,42 @@ class GoalSetupViewModel(
 
     fun onGoalWeightChange(text: String) {
         savedState[KEY_GOAL_WEIGHT] = ProfileValidator.cleanNumber(text)
+    }
+
+    /**
+     * The units picker at the top. What is already typed is changed to the new units, so 80 kg
+     * becomes 176.4 lb instead of 80 lb. The choice is saved for the whole app.
+     */
+    fun onUnitsChange(new: UnitPrefs) {
+        val old = unitPrefs.value
+        if (new == old) return
+        if (new.weight != old.weight) {
+            savedState[KEY_WEIGHT] = convertWeight(weight.value, old.weight, new.weight)
+            savedState[KEY_GOAL_WEIGHT] = convertWeight(goalWeight.value, old.weight, new.weight)
+        }
+        if (new.height != old.height) convertHeight(to = new.height)
+        chosenUnits.value = new
+        viewModelScope.launch { repository.setUnits(new) }
+    }
+
+    /** [text] in [to] instead of [from]. Left as it is when it is not a number yet. */
+    private fun convertWeight(text: String, from: WeightUnit, to: WeightUnit): String {
+        val value = text.trim().toFloatOrNull() ?: return text
+        return Units.weightNumber(Units.displayToKg(value, from), to)
+    }
+
+    /** Fills the height boxes of [to] from the ones being left. Nothing happens while they are empty. */
+    private fun convertHeight(to: HeightUnit) {
+        if (to == HeightUnit.FT_IN) {
+            val cm = height.value.trim().toFloatOrNull() ?: return
+            val feetInches = Units.cmToFeetInches(cm)
+            savedState[KEY_FEET] = feetInches.feet.toString()
+            savedState[KEY_INCHES] = feetInches.inches.toString()
+        } else {
+            val ft = feet.value.toIntOrNull() ?: return
+            val inch = inches.value.toIntOrNull() ?: 0
+            savedState[KEY_HEIGHT] = formatKg(Units.feetInchesToCm(ft.toFloat(), inch.toFloat()))
+        }
     }
 
     fun onGoalSelected(goal: FitnessGoal) {

@@ -16,7 +16,12 @@ data class UnitPrefs(
     val weight: WeightUnit = WeightUnit.KG,
     val height: HeightUnit = HeightUnit.CM,
     val distance: DistanceUnit = DistanceUnit.KM,
-)
+) {
+    companion object {
+        /** Pounds, feet and inches, miles: what the app starts with until the user picks. */
+        val US = UnitPrefs(WeightUnit.LB, HeightUnit.FT_IN, DistanceUnit.MI)
+    }
+}
 
 /** Feet and whole inches, for a height shown in feet. */
 data class FeetInches(val feet: Int, val inches: Int)

@@ -32,6 +32,7 @@
     <string name="profile_unit_mi">mi</string>
     <string name="setup_goal_label">Your goal</string>
     <string name="setup_place_label">Where do you train?</string>
+    <string name="setup_units_label">Units</string>
     <string name="setup_gender_label">Gender</string>
     <string name="setup_gender_note">Pick one to continue. Stored on this phone, and in your backup if you sign in. You can change it any time.</string>
     <string name="gender_female">Female</string>
@@ -488,6 +489,7 @@
     <string name="sign_in_show_password">Show password</string>
     <string name="sign_in_hide_password">Hide password</string>
     <string name="sign_in_working">Please wait</string>
+    <string name="sign_in_restoring">Bringing back your profile and workouts…</string>
     <string name="error_email_invalid">Enter a valid email address</string>
     <string name="error_password_short">Use at least 6 characters</string>
     <string name="auth_error_invalid_email">That email address does not look right.</string>

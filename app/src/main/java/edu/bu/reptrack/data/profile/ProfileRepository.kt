@@ -19,7 +19,7 @@ interface ProfileRepository {
     /** Dark, light or follow the phone. Dark until the user changes it. */
     val themeMode: Flow<ThemeMode>
 
-    /** Kg or pounds, cm or feet and inches, km or miles. Metric until the user changes it. */
+    /** Kg or pounds, cm or feet and inches, km or miles. Pounds, feet and miles until the user changes it. */
     val units: Flow<UnitPrefs>
 
     suspend fun saveProfile(profile: UserProfile)

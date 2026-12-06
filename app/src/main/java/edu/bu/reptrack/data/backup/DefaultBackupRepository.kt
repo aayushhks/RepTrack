@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Backup is additive: it uploads everything on the phone and never deletes from the cloud, and a
@@ -20,6 +22,9 @@ import kotlinx.coroutines.flow.flowOf
  * The data on the phone belongs to one account (see [BackupOwner]). The first account to back up or
  * restore claims it. A different account is held back until the user chooses to use the data
  * with it, so two accounts on one phone never mix their data.
+ *
+ * A backup and a restore never run at the same time: signing in restores right away while the
+ * backup worker may start too, and two merges at once could both add the same workout.
  */
 class DefaultBackupRepository(
     private val auth: AuthRepository,
@@ -43,7 +48,14 @@ class DefaultBackupRepository(
         auth.currentUser.first()?.let { owner.set(it.uid) }
     }
 
-    override suspend fun backUp(): BackupResult {
+    /** Lets one backup or restore run at a time. */
+    private val lock = Mutex()
+
+    override suspend fun backUp(): BackupResult = lock.withLock { backUpNow() }
+
+    override suspend fun restore(): RestoreResult = lock.withLock { restoreNow() }
+
+    private suspend fun backUpNow(): BackupResult {
         val uid = auth.currentUser.first()?.uid ?: return BackupResult.NotSignedIn
         return try {
             val current = owner.uid.first()
@@ -67,7 +79,7 @@ class DefaultBackupRepository(
         }
     }
 
-    override suspend fun restore(): RestoreResult {
+    private suspend fun restoreNow(): RestoreResult {
         val uid = auth.currentUser.first()?.uid ?: return RestoreResult.NotSignedIn
         return try {
             if (!ownsOrClaims(uid)) return RestoreResult.OtherAccount

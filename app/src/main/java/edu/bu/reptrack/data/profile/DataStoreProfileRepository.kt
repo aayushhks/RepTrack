@@ -14,10 +14,7 @@ import edu.bu.reptrack.domain.profile.Gender
 import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.profile.UserProfile
 import edu.bu.reptrack.domain.settings.ThemeMode
-import edu.bu.reptrack.domain.units.DistanceUnit
-import edu.bu.reptrack.domain.units.HeightUnit
 import edu.bu.reptrack.domain.units.UnitPrefs
-import edu.bu.reptrack.domain.units.WeightUnit
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -58,11 +55,12 @@ class DataStoreProfileRepository(
 
     override val themeMode: Flow<ThemeMode> = safeData.map { enumOrDefault(it[Keys.THEME_MODE], ThemeMode.DARK) }
 
+    // Pounds, feet and inches and miles until the user picks, at setup or in Profile.
     override val units: Flow<UnitPrefs> = safeData.map {
         UnitPrefs(
-            weight = enumOrDefault(it[Keys.WEIGHT_UNIT], WeightUnit.KG),
-            height = enumOrDefault(it[Keys.HEIGHT_UNIT], HeightUnit.CM),
-            distance = enumOrDefault(it[Keys.DISTANCE_UNIT], DistanceUnit.KM),
+            weight = enumOrDefault(it[Keys.WEIGHT_UNIT], UnitPrefs.US.weight),
+            height = enumOrDefault(it[Keys.HEIGHT_UNIT], UnitPrefs.US.height),
+            distance = enumOrDefault(it[Keys.DISTANCE_UNIT], UnitPrefs.US.distance),
         )
     }.distinctUntilChanged()
 

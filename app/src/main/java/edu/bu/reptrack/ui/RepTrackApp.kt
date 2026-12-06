@@ -71,7 +71,6 @@ fun RepTrackApp(
     appViewModel: AppViewModel = viewModel(factory = AppViewModel.Factory),
 ) {
     val firstScreen by appViewModel.firstScreen.collectAsStateWithLifecycle()
-    val setupDone by appViewModel.isSetupDone.collectAsStateWithLifecycle()
 
     when (val first = firstScreen) {
         // Firebase and DataStore take a moment to answer. Show the plain window background meanwhile.
@@ -82,7 +81,6 @@ fun RepTrackApp(
             RepTrackNavHost(
                 startRoute = startRoute,
                 modifier = modifier,
-                isSetupDone = setupDone == true,
             )
         }
     }
@@ -123,16 +121,12 @@ private fun NavHostController.navigateToTab(destination: TopLevelDestination) {
     }
 }
 
-/**
- * Bottom navigation bar plus the nav host. The bar is hidden on sign in, goal setup and
- * during a workout. [isSetupDone] tells sign in where to go next: goal setup, or the tabs.
- */
+/** Bottom navigation bar plus the nav host. The bar is hidden on sign in, goal setup and during a workout. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RepTrackNavHost(
     startRoute: String,
     modifier: Modifier = Modifier,
-    isSetupDone: Boolean = false,
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -219,14 +213,15 @@ fun RepTrackNavHost(
             ) {
                 composable(Routes.SIGN_IN) {
                     SignInRoute(
-                        onFinished = {
+                        onFinished = { needsSetup ->
                             if (navController.previousBackStackEntry != null) {
                                 // Opened from the Profile tab, so just go back to it.
                                 navController.popBackStack()
                             } else {
-                                // First launch or after signing out: go on to goal setup (or the tabs if setup
-                                // is already done) and remove sign in so Back does not return to it.
-                                val next = if (isSetupDone) TopLevelDestination.START.route else Routes.GOAL_SETUP
+                                // First launch or after signing out: go on to goal setup, or to the tabs when
+                                // setup is done (an existing account's profile comes back from its backup),
+                                // and remove sign in so Back does not return to it.
+                                val next = if (needsSetup) Routes.GOAL_SETUP else TopLevelDestination.START.route
                                 navController.navigate(next) {
                                     popUpTo(Routes.SIGN_IN) { inclusive = true }
                                 }

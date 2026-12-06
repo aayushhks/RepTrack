@@ -4,6 +4,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -91,5 +92,29 @@ class GoalSetupTest {
         composeRule.waitUntil(timeoutMillis = 5_000) { finished.get() }
         assertNull(repository.savedProfile)
         assertTrue(repository.setupDone)
+    }
+
+    @Test
+    fun unitsAreAskedFirst_andFeetSwitchTheHeightBoxes() {
+        composeRule.setContent {
+            val viewModel = remember {
+                GoalSetupViewModel(repository, weights, SavedStateHandle(), units = repository.units)
+            }
+            RepTrackTheme {
+                GoalSetupRoute(onFinished = { finished.set(true) }, viewModel = viewModel)
+            }
+        }
+        composeRule.onNodeWithTag("field_height").performScrollTo().performTextInput("178")
+
+        composeRule.onNodeWithTag("units_picker").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("units_height_1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("units_weight_1").performScrollTo().performClick()
+
+        composeRule.onNodeWithTag("field_height_feet").performScrollTo().assertTextContains("5")
+        composeRule.onNodeWithTag("field_height_inches").performScrollTo().assertTextContains("10")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            repository.savedUnits.weight == edu.bu.reptrack.domain.units.WeightUnit.LB
+        }
+        assertEquals(edu.bu.reptrack.domain.units.HeightUnit.FT_IN, repository.savedUnits.height)
     }
 }

@@ -52,10 +52,12 @@ import edu.bu.reptrack.domain.profile.Gender
 import edu.bu.reptrack.domain.profile.StarterPlan
 import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.units.HeightUnit
+import edu.bu.reptrack.domain.units.UnitPrefs
 import edu.bu.reptrack.ui.units.bodyWeightErrorText
 import edu.bu.reptrack.ui.units.heightErrorText
 import edu.bu.reptrack.ui.components.labelRes
 import edu.bu.reptrack.ui.theme.RepTrackTheme
+import edu.bu.reptrack.ui.components.UnitsPicker
 import edu.bu.reptrack.ui.components.readableWidth
 import java.util.Locale
 
@@ -85,6 +87,7 @@ fun GoalSetupRoute(
         onStart = viewModel::save,
         onSkip = viewModel::skip,
         modifier = modifier,
+        onUnitsChange = viewModel::onUnitsChange,
     )
 }
 
@@ -104,6 +107,8 @@ fun GoalSetupScreen(
     onStart: () -> Unit,
     onSkip: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The units picker: pounds or kg, feet or cm, miles or km. */
+    onUnitsChange: (UnitPrefs) -> Unit = {},
 ) {
     val focusManager = LocalFocusManager.current
 
@@ -129,6 +134,10 @@ fun GoalSetupScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+
+        // Units come first, so the stats below are typed in the units the user wants.
+        SectionLabel(R.string.setup_units_label)
+        UnitsPicker(units = state.units, onChange = onUnitsChange)
 
         SectionLabel(R.string.setup_gender_label)
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
