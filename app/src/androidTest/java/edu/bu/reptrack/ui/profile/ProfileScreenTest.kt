@@ -155,6 +155,16 @@ class ProfileScreenTest {
     }
 
     @Test
+    fun whileBackingUpToSignOut_theButtonSaysSo_andWaits() {
+        show(ProfileUiState(isLoading = false, user = AuthUser("u1", "aayush@bu.edu"), profile = stats, signingOut = true))
+
+        composeRule.onNodeWithTag("sign_out_button")
+            .performScrollTo()
+            .assertIsNotEnabled()
+            .assertTextEquals("Backing up, then signing out…")
+    }
+
+    @Test
     fun withoutAnAccount_offersSignIn() {
         show(ProfileUiState(isLoading = false, user = null, profile = stats))
 

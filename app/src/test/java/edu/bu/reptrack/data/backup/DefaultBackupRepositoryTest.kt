@@ -205,4 +205,32 @@ class DefaultBackupRepositoryTest {
         auth.signIn("b@bu.edu", "pw")
         assertNull(repository.lastBackupAt.first())
     }
+
+    // ---- Clearing the phone when its account signs out ----
+
+    @Test
+    fun clearPhone_emptiesThePhone_andForgetsItsAccount() = runTest {
+        owner.set("u1")
+        val repository = repository(FakeAuthRepository(user))
+
+        repository.clearPhone()
+
+        assertTrue(local.cleared)
+        assertEquals(BackupSnapshot(), local.read())
+        assertNull(owner.uid.first())
+    }
+
+    @Test
+    fun afterClearing_theNextAccount_getsItsOwnBackup() = runTest {
+        owner.set("u1")
+        val other = AuthUser("u2", "b@bu.edu")
+        cloud.stored["u2"] = BackupSnapshot(weights = listOf(BackupWeight(7_000L, 64f)))
+        repository(FakeAuthRepository(user)).clearPhone()
+
+        val result = repository(FakeAuthRepository(other)).restore()
+
+        assertTrue(result is RestoreResult.Success)
+        assertEquals(cloud.stored["u2"], local.merged.single())
+        assertEquals("u2", owner.uid.first())
+    }
 }

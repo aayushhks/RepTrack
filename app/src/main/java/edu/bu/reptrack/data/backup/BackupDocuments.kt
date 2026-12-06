@@ -108,6 +108,8 @@ internal object BackupDocuments {
         "distanceM" to r.distanceM,
         "durationMs" to r.durationMs,
         "calories" to r.calories,
+        // A few kilobytes even for a long run: the polyline is the compact form the phone keeps too.
+        "route" to r.route,
     )
 
     fun weight(w: BackupWeight): Map<String, Any?> = mapOf("loggedAt" to w.loggedAt, "weightKg" to w.weightKg.toDouble())
@@ -147,6 +149,8 @@ internal object BackupDocuments {
             distanceM = d.double("distanceM") ?: return null,
             durationMs = d.long("durationMs") ?: return null,
             calories = d.long("calories")?.toInt() ?: return null,
+            // Older backups have no route: the run comes back without its map.
+            route = (d["route"] as? String)?.takeIf { it.isNotEmpty() },
         )
     }
 

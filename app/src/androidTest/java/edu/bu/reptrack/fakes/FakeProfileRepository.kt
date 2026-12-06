@@ -49,4 +49,10 @@ class FakeProfileRepository : ProfileRepository {
     override suspend fun skipSignIn() {
         skippedSignInFlow.value = true
     }
+
+    override suspend fun clearProfile() {
+        profileFlow.value = null
+        setupDoneFlow.value = false
+        skippedSignInFlow.value = false
+    }
 }

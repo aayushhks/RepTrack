@@ -55,6 +55,12 @@ class DefaultBackupRepository(
 
     override suspend fun restore(): RestoreResult = lock.withLock { restoreNow() }
 
+    // Under the same lock, so a backup still running cannot put data back while the phone is cleared.
+    override suspend fun clearPhone() = lock.withLock {
+        local.clear()
+        owner.clear()
+    }
+
     private suspend fun backUpNow(): BackupResult {
         val uid = auth.currentUser.first()?.uid ?: return BackupResult.NotSignedIn
         return try {

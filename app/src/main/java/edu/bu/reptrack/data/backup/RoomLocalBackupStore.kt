@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 
-/** [LocalBackupStore] on top of Room (workouts, runs, weigh-ins), DataStore (the profile) and the plan. */
+/** [LocalBackupStore] on top of Room (workouts, runs with their routes, weigh-ins), DataStore (the profile) and the plan. */
 class RoomLocalBackupStore(
     private val dao: BackupDao,
     private val profileRepository: ProfileRepository,
@@ -30,6 +30,7 @@ class RoomLocalBackupStore(
 
     override suspend fun read(): BackupSnapshot {
         val setsBySession = dao.setsOfFinishedSessions().groupBy { it.sessionId }
+        val routeByRun = dao.routes().associate { it.runId to it.polyline }
         return BackupSnapshot(
             workouts = dao.finishedSessions().mapNotNull { session ->
                 val finishedAt = session.finishedAt ?: return@mapNotNull null
@@ -44,12 +45,17 @@ class RoomLocalBackupStore(
                 )
             },
             runs = dao.runs().map {
-                BackupRun(it.startedAt, it.finishedAt, it.distanceM, it.durationMs, it.calories)
+                BackupRun(it.startedAt, it.finishedAt, it.distanceM, it.durationMs, it.calories, routeByRun[it.id])
             },
             weights = dao.weights().map { BackupWeight(it.loggedAt, it.weightKg) },
             profile = profileRepository.profile.first(),
             plan = readPlan(),
         )
+    }
+
+    override suspend fun clear() {
+        dao.clearAccountData()
+        profileRepository.clearProfile()
     }
 
     override suspend fun merge(snapshot: BackupSnapshot): BackupCounts {
@@ -74,7 +80,7 @@ class RoomLocalBackupStore(
             )
         }
         val runs = snapshot.runs.count {
-            dao.restoreRun(RunEntity(0, it.startedAt, it.finishedAt, it.distanceM, it.durationMs, it.calories))
+            dao.restoreRun(RunEntity(0, it.startedAt, it.finishedAt, it.distanceM, it.durationMs, it.calories), it.route)
         }
         val weights = snapshot.weights.count { dao.restoreWeight(WeightEntity(0, it.loggedAt, it.weightKg)) }
 

@@ -110,6 +110,15 @@ class DataStoreProfileRepository(
         dataStore.edit { prefs -> prefs[Keys.SKIPPED_SIGN_IN] = true }
     }
 
+    override suspend fun clearProfile() {
+        dataStore.edit { prefs ->
+            listOf(
+                Keys.HEIGHT_CM, Keys.WEIGHT_KG, Keys.GOAL_WEIGHT_KG, Keys.GOAL, Keys.PLACE, Keys.GENDER,
+                Keys.SETUP_DONE, Keys.SKIPPED_SIGN_IN,
+            ).forEach { prefs.remove(it) }
+        }
+    }
+
     private inline fun <reified T : Enum<T>> enumOrDefault(name: String?, default: T): T =
         enumValues<T>().firstOrNull { it.name == name } ?: default
 }

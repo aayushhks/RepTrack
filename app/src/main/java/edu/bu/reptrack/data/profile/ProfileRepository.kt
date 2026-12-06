@@ -31,4 +31,10 @@ interface ProfileRepository {
     suspend fun skipSetup()
 
     suspend fun skipSignIn()
+
+    /**
+     * Forgets the profile, that setup was done and that sign in was skipped, for when the
+     * account signs out. The theme and units stay: they belong to the phone, not the account.
+     */
+    suspend fun clearProfile()
 }

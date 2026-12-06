@@ -106,6 +106,24 @@ fun ProfileRoute(
         modifier = modifier,
     )
 
+    if (state.showNotBackedUpDialog) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissNotBackedUp,
+            title = { Text(stringResource(R.string.profile_not_backed_up_title)) },
+            text = { Text(stringResource(R.string.profile_not_backed_up_message)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::signOutWithoutBackup, modifier = Modifier.testTag("sign_out_anyway")) {
+                    Text(stringResource(R.string.profile_sign_out_anyway), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissNotBackedUp, modifier = Modifier.testTag("stay_signed_in")) {
+                    Text(stringResource(R.string.profile_stay_signed_in))
+                }
+            },
+        )
+    }
+
     if (state.showSignOutDialog) {
         AlertDialog(
             onDismissRequest = viewModel::dismissSignOut,
@@ -180,12 +198,14 @@ fun ProfileScreen(
         if (state.user != null) {
             OutlinedButton(
                 onClick = onSignOut,
+                // Waits while the backup before signing out runs.
+                enabled = !state.signingOut,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("sign_out_button"),
             ) {
-                Text(stringResource(R.string.profile_sign_out))
+                Text(stringResource(if (state.signingOut) R.string.profile_signing_out else R.string.profile_sign_out))
             }
         } else {
             Button(

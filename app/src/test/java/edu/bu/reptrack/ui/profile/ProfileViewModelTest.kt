@@ -129,6 +129,105 @@ class ProfileViewModelTest {
         assertNull(state.user)
     }
 
+    // ---- Signing out leaves the phone for the next account ----
+
+    @Test
+    fun signingOut_backsUpFirst_thenClearsThePhone() = runTest {
+        val auth = FakeAuthRepository(AuthUser("u1", "aayush@bu.edu"))
+        val viewModel = newViewModel(auth)
+        startCollecting(viewModel)
+
+        viewModel.signOut()
+        advanceUntilIdle()
+
+        assertEquals(1, backups.backUpCalls)
+        assertEquals(1, backups.clearCalls)
+        assertTrue(viewModel.uiState.value.signedOut)
+    }
+
+    @Test
+    fun whileBackingUp_theButtonWaits_andNothingIsClearedYet() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        backups.gate = gate
+        val viewModel = newViewModel(FakeAuthRepository(AuthUser("u1", "aayush@bu.edu")))
+        startCollecting(viewModel)
+
+        viewModel.signOut()
+
+        assertTrue(viewModel.uiState.value.signingOut)
+        assertEquals(0, backups.clearCalls)
+        // A second tap does not start a second backup.
+        viewModel.signOut()
+        assertEquals(1, backups.backUpCalls)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.signingOut)
+        assertTrue(viewModel.uiState.value.signedOut)
+    }
+
+    @Test
+    fun aBackupThatFails_keepsYouSignedIn_withEverythingStillThere_andAsks() = runTest {
+        backups.nextBackup = BackupResult.Failed
+        val viewModel = newViewModel(FakeAuthRepository(AuthUser("u1", "aayush@bu.edu")))
+        startCollecting(viewModel)
+
+        viewModel.signOut()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.showNotBackedUpDialog)
+        assertFalse(state.signedOut)
+        assertEquals("aayush@bu.edu", state.user?.email)
+        assertEquals(0, backups.clearCalls)
+    }
+
+    @Test
+    fun signingOutAnyway_clearsThePhone_withoutABackup() = runTest {
+        backups.nextBackup = BackupResult.Failed
+        val viewModel = newViewModel(FakeAuthRepository(AuthUser("u1", "aayush@bu.edu")))
+        startCollecting(viewModel)
+        viewModel.signOut()
+        advanceUntilIdle()
+
+        viewModel.signOutWithoutBackup()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.showNotBackedUpDialog)
+        assertTrue(viewModel.uiState.value.signedOut)
+        assertEquals(1, backups.clearCalls)
+        assertEquals(1, backups.backUpCalls)
+    }
+
+    @Test
+    fun stayingSignedIn_afterAFailedBackup_keepsEverything() = runTest {
+        backups.nextBackup = BackupResult.Failed
+        val viewModel = newViewModel(FakeAuthRepository(AuthUser("u1", "aayush@bu.edu")))
+        startCollecting(viewModel)
+        viewModel.signOut()
+        advanceUntilIdle()
+
+        viewModel.dismissNotBackedUp()
+
+        assertFalse(viewModel.uiState.value.showNotBackedUpDialog)
+        assertFalse(viewModel.uiState.value.signedOut)
+        assertEquals(0, backups.clearCalls)
+    }
+
+    @Test
+    fun theDataOfAnotherAccount_isNotClearedWithoutAsking() = runTest {
+        backups.nextBackup = BackupResult.OtherAccount
+        val viewModel = newViewModel(FakeAuthRepository(AuthUser("u2", "b@bu.edu")))
+        startCollecting(viewModel)
+
+        viewModel.signOut()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.showNotBackedUpDialog)
+        assertEquals(0, backups.clearCalls)
+    }
+
     @Test
     fun cancel_keepsYouSignedIn() = runTest {
         val viewModel = newViewModel(FakeAuthRepository(AuthUser("u1", "aayush@bu.edu")))

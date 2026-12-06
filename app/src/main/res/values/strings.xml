@@ -86,7 +86,7 @@
     <string name="workouts_suggested_message">Ideas that fit your plan. Add one to your workouts.</string>
     <string name="workouts_suggested_hint">Adds the workout to yours. You can change its exercises after.</string>
     <string name="workouts_run_title">Walk or run</string>
-    <string name="workouts_run_message">Live distance, time, pace and calories with GPS. Your route stays on your phone.</string>
+    <string name="workouts_run_message">Live distance, time, pace and calories with GPS. Your route is only backed up to your own account.</string>
     <string name="workouts_run_start">Start a walk or run</string>
     <string name="workouts_greeting">Ready to train</string>
     <string name="workouts_up_next">Up next</string>
@@ -349,7 +349,12 @@
     <string name="profile_sign_in">Sign in or create an account</string>
     <string name="profile_sign_out">Sign out</string>
     <string name="profile_sign_out_title">Sign out?</string>
-    <string name="profile_sign_out_message">Your workouts and stats stay on this phone. You can sign in again any time.</string>
+    <string name="profile_sign_out_message">Your workouts and stats are backed up to your account, then removed from this phone. Sign in again to get them back.</string>
+    <string name="profile_signing_out">Backing up, then signing out…</string>
+    <string name="profile_not_backed_up_title">Not backed up</string>
+    <string name="profile_not_backed_up_message">Your latest workouts could not be backed up, so signing out now would remove them for good. Check your connection and try again, or sign out anyway.</string>
+    <string name="profile_sign_out_anyway">Sign out anyway</string>
+    <string name="profile_stay_signed_in">Stay signed in</string>
     <string name="profile_backup_label">Backup</string>
     <string name="profile_backup_sign_in_note">Sign in to back up your workouts, runs and weigh-ins to the cloud.</string>
     <string name="profile_backup_note">Backs up your workouts, runs (totals only, never the route), weigh-ins, stats, your plan and the weights you plan for each exercise. It also runs by itself a little after something changes, and a new phone gets it back when you sign in.</string>

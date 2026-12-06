@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
 import edu.bu.reptrack.data.run.RunEntity
+import edu.bu.reptrack.data.run.RunRouteEntity
 import edu.bu.reptrack.data.weight.WeightEntity
 import edu.bu.reptrack.data.workout.WorkoutSessionEntity
 import edu.bu.reptrack.data.workout.WorkoutSetEntity
@@ -29,6 +30,10 @@ abstract class BackupDao {
 
     @Query("SELECT * FROM runs ORDER BY started_at ASC")
     abstract suspend fun runs(): List<RunEntity>
+
+    /** Every route, so a backup can put each run's map with it. */
+    @Query("SELECT * FROM run_routes")
+    abstract suspend fun routes(): List<RunRouteEntity>
 
     @Query("SELECT * FROM weights ORDER BY logged_at ASC, id ASC")
     abstract suspend fun weights(): List<WeightEntity>
@@ -62,6 +67,9 @@ abstract class BackupDao {
     abstract suspend fun insertRun(run: RunEntity): Long
 
     @Insert
+    abstract suspend fun insertRoute(route: RunRouteEntity)
+
+    @Insert
     abstract suspend fun insertWeight(weight: WeightEntity): Long
 
     /** Saves the workout and its sets together, or nothing. Returns false when it was already there. */
@@ -73,10 +81,12 @@ abstract class BackupDao {
         return true
     }
 
+    /** Saves the run and its route together, or nothing. [polyline] is null for a run with no route. */
     @Transaction
-    open suspend fun restoreRun(run: RunEntity): Boolean {
+    open suspend fun restoreRun(run: RunEntity, polyline: String?): Boolean {
         if (countRunsStartedAt(run.startedAt) > 0) return false
-        insertRun(run.copy(id = 0))
+        val id = insertRun(run.copy(id = 0))
+        if (!polyline.isNullOrEmpty()) insertRoute(RunRouteEntity(runId = id, polyline = polyline))
         return true
     }
 
@@ -85,5 +95,55 @@ abstract class BackupDao {
         if (countWeightsLoggedAt(weight.loggedAt) > 0) return false
         insertWeight(weight.copy(id = 0))
         return true
+    }
+
+    // ---- Clearing the phone when its account signs out ----
+
+    @Query("DELETE FROM workout_sets")
+    abstract suspend fun deleteAllSets()
+
+    @Query("DELETE FROM workout_sessions")
+    abstract suspend fun deleteAllSessions()
+
+    @Query("DELETE FROM run_routes")
+    abstract suspend fun deleteAllRoutes()
+
+    @Query("DELETE FROM runs")
+    abstract suspend fun deleteAllRuns()
+
+    @Query("DELETE FROM weights")
+    abstract suspend fun deleteAllWeights()
+
+    @Query("DELETE FROM routine_targets")
+    abstract suspend fun deleteAllTargets()
+
+    @Query("DELETE FROM plan_schedule")
+    abstract suspend fun deleteSchedule()
+
+    @Query("DELETE FROM routine_exercises")
+    abstract suspend fun deleteAllRoutineEdits()
+
+    @Query("DELETE FROM training_days")
+    abstract suspend fun deleteTrainingDays()
+
+    @Query("DELETE FROM custom_routines")
+    abstract suspend fun deleteAllCustomRoutines()
+
+    /**
+     * Deletes everything that belongs to the account: workouts (finished or not), runs and their
+     * routes, weigh-ins and the plan, all or nothing. The exercise catalog stays: it is the same for everyone.
+     */
+    @Transaction
+    open suspend fun clearAccountData() {
+        deleteAllSets()
+        deleteAllSessions()
+        deleteAllRoutes()
+        deleteAllRuns()
+        deleteAllWeights()
+        deleteAllTargets()
+        deleteSchedule()
+        deleteAllRoutineEdits()
+        deleteTrainingDays()
+        deleteAllCustomRoutines()
     }
 }

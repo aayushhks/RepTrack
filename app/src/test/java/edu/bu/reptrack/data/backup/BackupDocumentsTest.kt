@@ -12,6 +12,8 @@ import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.profile.UserProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import edu.bu.reptrack.domain.run.PolylineCodec
+import edu.bu.reptrack.domain.run.RoutePoint
 import org.junit.Test
 
 class BackupDocumentsTest {
@@ -69,6 +71,24 @@ class BackupDocumentsTest {
         assertEquals(run, BackupDocuments.toRun(BackupDocuments.run(run)))
         assertEquals(weight, BackupDocuments.toWeight(BackupDocuments.weight(weight)))
         assertEquals(profile, BackupDocuments.toProfile(BackupDocuments.profile(profile)))
+    }
+
+    @Test
+    fun aRun_keepsItsRoute() {
+        val route = PolylineCodec.encode(listOf(RoutePoint(42.35, -71.1), RoutePoint(42.351, -71.101)))
+        val run = BackupRun(3_000L, 4_000L, 150.0, 60_000L, 12, route)
+
+        val back = BackupDocuments.toRun(BackupDocuments.run(run))
+
+        assertEquals(run, back)
+        assertEquals(2, PolylineCodec.decode(back!!.route!!).size)
+    }
+
+    @Test
+    fun aRunFromAnOlderBackup_withoutARoute_stillRestores() {
+        val doc = BackupDocuments.run(BackupRun(3_000L, 4_000L, 150.0, 60_000L, 12)) - "route"
+
+        assertNull(BackupDocuments.toRun(doc)!!.route)
     }
 
     @Test

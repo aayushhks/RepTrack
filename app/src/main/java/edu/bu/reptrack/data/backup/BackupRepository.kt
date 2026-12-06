@@ -19,6 +19,9 @@ interface LocalBackupStore {
 
     /** Emits once at the start and again whenever a backed up item is added or removed. */
     fun changes(): Flow<Unit>
+
+    /** Deletes everything that is backed up from the phone, for when its account signs out. */
+    suspend fun clear()
 }
 
 /** The copy in the cloud, for one account. Throws when the network or the server fails. */
@@ -44,6 +47,13 @@ interface BackupRepository {
 
     /** Brings back what the cloud has and the phone does not. */
     suspend fun restore(): RestoreResult
+
+    /**
+     * Deletes everything that is backed up from this phone and forgets which account it belonged
+     * to. Used when signing out, after a backup, so the next account to sign in starts empty and
+     * gets its own data back from its own backup.
+     */
+    suspend fun clearPhone()
 }
 
 /** Asks for a backup to run soon, when there is a network. */
