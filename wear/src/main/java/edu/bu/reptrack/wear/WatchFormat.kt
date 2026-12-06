@@ -27,7 +27,25 @@ object WatchFormat {
         return if (tenths % 10 == 0) (tenths / 10).toString() else String.format(Locale.ROOT, "%.1f", tenths / 10f)
     }
 
+    /** "2.45": kilometers, or miles, with two decimals like on the phone. */
+    fun distance(meters: Double, miles: Boolean): String =
+        String.format(Locale.ROOT, "%.2f", meters.coerceAtLeast(0.0) / if (miles) METERS_PER_MILE else 1000.0)
+
+    /**
+     * Minutes per kilometer or per mile, like "5:44". Null for the first 50 m, like on the phone,
+     * since a pace from a few steps jumps around too much to be useful.
+     */
+    fun pace(meters: Double, elapsedMs: Long, miles: Boolean): String? {
+        if (meters < MIN_PACE_DISTANCE_M || elapsedMs <= 0L) return null
+        val perUnit = if (miles) METERS_PER_MILE else 1000.0
+        val secondsPerUnit = Math.round(elapsedMs / 1000.0 / (meters / perUnit))
+        return clock(secondsPerUnit * 1000)
+    }
+
     /** How much of the rest is left, from 1 down to 0, for the ring. */
     fun restFraction(leftMs: Long, totalMs: Long): Float =
         if (totalMs <= 0L) 0f else (leftMs.toFloat() / totalMs).coerceIn(0f, 1f)
+
+    private const val METERS_PER_MILE = 1609.344
+    private const val MIN_PACE_DISTANCE_M = 50.0
 }

@@ -7,6 +7,8 @@ package edu.bu.reptrack.wear
 object WatchPaths {
     const val WORKOUT = "/reptrack/workout"
     const val SKIP_REST = "/reptrack/skip_rest"
+    const val RUN = "/reptrack/run"
+    const val FINISH_RUN = "/reptrack/finish_run"
 
     const val KEY_ROUTINE = "routine"
     const val KEY_EXERCISE = "exercise"
@@ -19,6 +21,14 @@ object WatchPaths {
     const val KEY_ELAPSED_MS = "elapsed_ms"
     const val KEY_REST_LEFT_MS = "rest_left_ms"
     const val KEY_REST_TOTAL_MS = "rest_total_ms"
+
+    // The run item. It uses KEY_ELAPSED_MS too.
+    const val KEY_DISTANCE_M = "distance_m"
+    const val KEY_CALORIES = "calories"
+    const val KEY_MILES = "miles"
+    const val KEY_WAITING_FOR_GPS = "waiting_for_gps"
+    const val KEY_GPS_LOST = "gps_lost"
+    const val KEY_CAN_FINISH = "can_finish"
 }
 
 /**

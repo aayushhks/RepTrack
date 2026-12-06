@@ -14,6 +14,12 @@ object WatchPaths {
     /** A message from the watch: the user tapped "Skip rest". */
     const val SKIP_REST = "/reptrack/skip_rest"
 
+    /** The walk or run going on now, as one Data Layer item. Deleted when it ends. */
+    const val RUN = "/reptrack/run"
+
+    /** A message from the watch: the user tapped "Finish" on the run. */
+    const val FINISH_RUN = "/reptrack/finish_run"
+
     const val KEY_ROUTINE = "routine"
     const val KEY_EXERCISE = "exercise"
     const val KEY_EXERCISE_SETS = "exercise_sets"
@@ -25,6 +31,14 @@ object WatchPaths {
     const val KEY_ELAPSED_MS = "elapsed_ms"
     const val KEY_REST_LEFT_MS = "rest_left_ms"
     const val KEY_REST_TOTAL_MS = "rest_total_ms"
+
+    // The run item. It uses KEY_ELAPSED_MS too.
+    const val KEY_DISTANCE_M = "distance_m"
+    const val KEY_CALORIES = "calories"
+    const val KEY_MILES = "miles"
+    const val KEY_WAITING_FOR_GPS = "waiting_for_gps"
+    const val KEY_GPS_LOST = "gps_lost"
+    const val KEY_CAN_FINISH = "can_finish"
 }
 
 /**
@@ -67,17 +81,54 @@ data class WatchWorkout(
     }
 }
 
-/** Keeps a paired watch up to date with the workout. The real version uses the Wear OS Data Layer. */
+/**
+ * What the watch shows during a walk or run. The watch works out the time and pace itself from
+ * [startedAt] and [distanceM], so this only changes when the distance or calories do.
+ */
+data class WatchRun(
+    val startedAt: Long,
+    val distanceM: Double,
+    val calories: Int,
+    /** The user shows distances in miles. */
+    val miles: Boolean,
+    /** Running, but no good GPS fix yet. */
+    val waitingForGps: Boolean,
+    /** Location stopped working during the run. */
+    val gpsLost: Boolean,
+    /** The run has enough distance to be saved, so the watch can offer Finish. */
+    val canFinish: Boolean,
+) {
+    /** The values to send. The start goes as "how long ago", like the workout's. */
+    fun toMap(now: Long): Map<String, Any> = mapOf(
+        WatchPaths.KEY_ELAPSED_MS to (now - startedAt).coerceAtLeast(0L),
+        WatchPaths.KEY_DISTANCE_M to distanceM,
+        WatchPaths.KEY_CALORIES to calories,
+        WatchPaths.KEY_MILES to miles,
+        WatchPaths.KEY_WAITING_FOR_GPS to waitingForGps,
+        WatchPaths.KEY_GPS_LOST to gpsLost,
+        WatchPaths.KEY_CAN_FINISH to canFinish,
+    )
+}
+
+/** Keeps a paired watch up to date with the workout or run. The real version uses the Wear OS Data Layer. */
 interface WatchSync {
     /** Shows [workout] on the watch, or clears it when null. Returns at once; sending happens in the background. */
     fun show(workout: WatchWorkout?)
 
     /** Each time "Skip rest" is tapped on the watch. */
     val skipRest: Flow<Unit>
+
+    /** Shows [run] on the watch, or clears it when null. Returns at once, like [show]. */
+    fun showRun(run: WatchRun?)
+
+    /** Each time "Finish" is tapped on the run on the watch. */
+    val finishRun: Flow<Unit>
 }
 
 /** For tests and previews: no watch. */
 object NoWatch : WatchSync {
     override fun show(workout: WatchWorkout?) = Unit
     override val skipRest: Flow<Unit> = emptyFlow()
+    override fun showRun(run: WatchRun?) = Unit
+    override val finishRun: Flow<Unit> = emptyFlow()
 }

@@ -10,20 +10,28 @@ import edu.bu.reptrack.data.profile.ProfileRepository
 import edu.bu.reptrack.data.run.ActiveRun
 import edu.bu.reptrack.data.run.RunRecorder
 import edu.bu.reptrack.data.run.RunRepository
+import edu.bu.reptrack.data.watch.NoWatch
+import edu.bu.reptrack.data.watch.WatchSync
 import edu.bu.reptrack.domain.run.RunMath
 import edu.bu.reptrack.domain.run.RunSummary
+import edu.bu.reptrack.domain.units.DistanceUnit
+import edu.bu.reptrack.domain.units.UnitPrefs
 import edu.bu.reptrack.service.RunServiceController
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -67,6 +75,7 @@ data class RunUiState(
  * Runs the walk or run screen. The recording lives in [RunRecorder], which outlives this
  * ViewModel, so the screen can be closed and reopened while a run goes on. This ViewModel adds
  * the clock, the calories and the screen's own flags, and saves the run when it is finished.
+ * A paired watch shows the run too, and its Finish button saves it like the one here.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RunViewModel(
@@ -74,6 +83,10 @@ class RunViewModel(
     private val runs: RunRepository,
     private val service: RunServiceController,
     profiles: ProfileRepository,
+    /** The units the user picked, so the watch shows kilometers or miles like the phone. */
+    units: Flow<UnitPrefs> = flowOf(UnitPrefs()),
+    /** A paired watch, which shows the run and can finish it. */
+    private val watch: WatchSync = NoWatch,
     private val now: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
@@ -116,6 +129,29 @@ class RunViewModel(
         initialValue = RunUiState(),
     )
 
+    private val distanceUnit: StateFlow<DistanceUnit> = units.map { it.distance }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, DistanceUnit.KM)
+
+    init {
+        // The watch follows the recording itself, not the screen, so it stays up to date with
+        // the phone's screen off. It counts the time on its own, so it is only sent something
+        // when a GPS fix changes the distance or calories, not every second.
+        combine(recorder.active, weightKg, distanceUnit) { run, weight, unit ->
+            run?.let { watchRunOf(it, now(), weight ?: DEFAULT_WEIGHT_KG, unit) }
+        }
+            .distinctUntilChanged()
+            .onEach { watch.showRun(it) }
+            .launchIn(viewModelScope)
+        watch.finishRun
+            .onEach { finish() }
+            .launchIn(viewModelScope)
+    }
+
+    override fun onCleared() {
+        // Leaving the run screen in any way clears it from the watch.
+        watch.showRun(null)
+    }
+
     /** Called after the screen checked that location is allowed. */
     fun start(approximateOnly: Boolean = false) {
         local.update { it.copy(permissionDenied = false, approximateOnly = approximateOnly) }
@@ -128,10 +164,14 @@ class RunViewModel(
         if (granted) start(approximateOnly) else local.update { it.copy(permissionDenied = true) }
     }
 
-    /** Saves the run and its route to history. Does nothing until the run has some distance. */
+    /**
+     * Saves the run and its route to history. Does nothing until the run has some distance.
+     * It reads the recording itself, not [uiState], which may be paused while the screen is off
+     * and Finish is tapped on the watch.
+     */
     fun finish() {
-        if (!uiState.value.canFinish) return
         val run = recorder.active.value ?: return
+        if (local.value.isSaving || run.progress.distanceM < RunUiState.MIN_SAVE_DISTANCE_M) return
         val summary = run.toSummary(finishedAt = now(), weightKg = weightKg.value ?: DEFAULT_WEIGHT_KG)
         local.update { it.copy(isSaving = true, saveFailed = false) }
         viewModelScope.launch {
@@ -216,6 +256,8 @@ class RunViewModel(
                     runs = container.runRepository,
                     service = container.runServiceController,
                     profiles = container.profileRepository,
+                    units = container.profileRepository.units,
+                    watch = container.watchSync,
                 )
             }
         }

@@ -17,11 +17,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
 /**
- * [WatchSync] over the Wear OS Data Layer. The workout is one data item that the watch reads
- * whenever it changes, even if the watch app was closed when it was sent. "Skip rest" comes back
- * as a message. With no watch, or no Google Play services, nothing happens and nothing crashes.
+ * [WatchSync] over the Wear OS Data Layer. The workout and the run are each one data item that
+ * the watch reads whenever it changes, even if the watch app was closed when it was sent.
+ * "Skip rest" and "Finish" come back as messages. With no watch, or no Google Play services,
+ * nothing happens and nothing crashes.
  *
- * [scope] lives as long as the app, so the item is still cleared after the workout screen is gone.
+ * [scope] lives as long as the app, so an item is still cleared after its screen is gone.
  */
 class DataLayerWatchSync(
     context: Context,
@@ -32,13 +33,17 @@ class DataLayerWatchSync(
     private val dataClient = Wearable.getDataClient(context)
     private val messageClient = Wearable.getMessageClient(context)
 
-    // Only the latest workout matters: a new one cancels a send still going on. It starts as
+    // Only the latest of each matters: a new one cancels a send still going on. They start as
     // null, which clears what an earlier run of the app may have left on the watch.
     private val latest = MutableStateFlow<WatchWorkout?>(null)
+    private val latestRun = MutableStateFlow<WatchRun?>(null)
 
     init {
         scope.launch {
-            latest.collectLatest { send(it) }
+            latest.collectLatest { send(WatchPaths.WORKOUT, it?.toMap(now())) }
+        }
+        scope.launch {
+            latestRun.collectLatest { send(WatchPaths.RUN, it?.toMap(now())) }
         }
     }
 
@@ -46,26 +51,38 @@ class DataLayerWatchSync(
         latest.value = workout
     }
 
-    override val skipRest: Flow<Unit> = callbackFlow {
+    override val skipRest: Flow<Unit> = messages(WatchPaths.SKIP_REST)
+
+    override fun showRun(run: WatchRun?) {
+        latestRun.value = run
+    }
+
+    override val finishRun: Flow<Unit> = messages(WatchPaths.FINISH_RUN)
+
+    /** Each message from the watch on [path]. */
+    private fun messages(path: String): Flow<Unit> = callbackFlow {
         val listener = MessageClient.OnMessageReceivedListener { event ->
-            if (event.path == WatchPaths.SKIP_REST) trySend(Unit)
+            if (event.path == path) trySend(Unit)
         }
         messageClient.addListener(listener)
         awaitClose { messageClient.removeListener(listener) }
     }
 
-    private suspend fun send(workout: WatchWorkout?) {
+    /** Puts [values] in the item at [path], or deletes the item when null. */
+    private suspend fun send(path: String, values: Map<String, Any>?) {
         try {
-            if (workout == null) {
-                dataClient.deleteDataItems(workoutUri()).await()
+            if (values == null) {
+                dataClient.deleteDataItems(itemUri(path)).await()
             } else {
-                val request = PutDataMapRequest.create(WatchPaths.WORKOUT).apply {
-                    workout.toMap(now()).forEach { (key, value) ->
+                val request = PutDataMapRequest.create(path).apply {
+                    values.forEach { (key, value) ->
                         when (value) {
                             is String -> dataMap.putString(key, value)
                             is Int -> dataMap.putInt(key, value)
                             is Long -> dataMap.putLong(key, value)
                             is Float -> dataMap.putFloat(key, value)
+                            is Double -> dataMap.putDouble(key, value)
+                            is Boolean -> dataMap.putBoolean(key, value)
                         }
                     }
                 }
@@ -79,9 +96,9 @@ class DataLayerWatchSync(
         }
     }
 
-    /** The workout item on every connected watch: no host in the address means all of them. */
-    private fun workoutUri(): Uri = Uri.Builder()
+    /** The item at [path] on every connected watch: no host in the address means all of them. */
+    private fun itemUri(path: String): Uri = Uri.Builder()
         .scheme(PutDataRequest.WEAR_URI_SCHEME)
-        .path(WatchPaths.WORKOUT)
+        .path(path)
         .build()
 }

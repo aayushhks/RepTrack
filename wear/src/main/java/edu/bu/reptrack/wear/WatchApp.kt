@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.MaterialTheme
@@ -77,13 +78,22 @@ fun WatchApp(viewModel: WatchViewModel = viewModel()) {
             state = state,
             onSkipRest = viewModel::skipRest,
             onAllowHeartRate = if (allowed) null else ({ askPermission.launch(HEART_RATE_PERMISSION) }),
+            onFinishRun = viewModel::finishRun,
         )
     }
 }
 
-/** The workout, its rest ring and heart rate, in a list that scrolls with a swipe or the crown. Stateless. */
+/**
+ * The workout with its rest ring, or the walk or run, and heart rate, in a list that scrolls
+ * with a swipe or the crown. Stateless.
+ */
 @Composable
-fun WatchScreen(state: WatchUiState, onSkipRest: () -> Unit, onAllowHeartRate: (() -> Unit)?) {
+fun WatchScreen(
+    state: WatchUiState,
+    onSkipRest: () -> Unit,
+    onAllowHeartRate: (() -> Unit)?,
+    onFinishRun: () -> Unit = {},
+) {
     val listState = rememberScalingLazyListState()
     Box(
         modifier = Modifier
@@ -96,7 +106,10 @@ fun WatchScreen(state: WatchUiState, onSkipRest: () -> Unit, onAllowHeartRate: (
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val workout = state.workout
-            if (workout == null) {
+            val run = state.run
+            if (run != null) {
+                runItems(run, onFinishRun)
+            } else if (workout == null) {
                 item { Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium) }
                 item {
                     Text(
@@ -148,6 +161,109 @@ fun WatchScreen(state: WatchUiState, onSkipRest: () -> Unit, onAllowHeartRate: (
         TimeText()
     }
 }
+
+/** A walk or run: the distance big, then the time, pace and calories, and Finish once it can be saved. */
+private fun ScalingLazyListScope.runItems(run: RunOnWatch, onFinish: () -> Unit) {
+    item {
+        Text(
+            text = stringResource(R.string.run_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+    item { RunDistance(run) }
+    item { RunTimeAndPace(run) }
+    if (run.waitingForGps || run.gpsLost) {
+        item {
+            Text(
+                text = stringResource(if (run.gpsLost) R.string.run_gps_lost else R.string.run_waiting_for_gps),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (run.gpsLost) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                // TalkBack says when GPS is found or lost.
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+    }
+    if (run.canFinish) {
+        item { FinishRunButton(onFinish) }
+    }
+}
+
+/** "2.45 km", big, read as "2.45 kilometers". */
+@Composable
+private fun RunDistance(run: RunOnWatch) {
+    val number = WatchFormat.distance(run.distanceM, run.miles)
+    val unit = stringResource(if (run.miles) R.string.unit_mi else R.string.unit_km)
+    val spoken = stringResource(if (run.miles) R.string.run_distance_spoken_mi else R.string.run_distance_spoken_km, number)
+    Text(
+        text = "$number $unit",
+        style = MaterialTheme.typography.displaySmall,
+        modifier = Modifier.semantics { contentDescription = spoken },
+    )
+}
+
+/** "14:03", then "5:44 /km · 180 kcal". The time and pace count on the watch between updates. */
+@Composable
+private fun RunTimeAndPace(run: RunOnWatch) {
+    val elapsedMs by produceState(System.currentTimeMillis() - run.startedAt, run.startedAt) {
+        while (true) {
+            value = System.currentTimeMillis() - run.startedAt
+            delay(1_000L)
+        }
+    }
+    val unit = stringResource(if (run.miles) R.string.unit_mi else R.string.unit_km)
+    val pace = WatchFormat.pace(run.distanceM, elapsedMs, run.miles)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(text = WatchFormat.clock(elapsedMs), style = MaterialTheme.typography.titleLarge)
+        Text(
+            text = if (pace != null) {
+                stringResource(R.string.run_pace_and_calories, pace, unit, run.calories)
+            } else {
+                stringResource(R.string.run_calories, run.calories)
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * Finish asks for a second tap, since a wrist brushes the screen easily. It goes back to
+ * Finish if the second tap does not come within a few seconds.
+ */
+@Composable
+private fun FinishRunButton(onFinish: () -> Unit) {
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(armed) {
+        if (armed) {
+            delay(FINISH_CONFIRM_MS)
+            armed = false
+        }
+    }
+    Button(
+        onClick = {
+            if (armed) {
+                armed = false
+                onFinish()
+            } else {
+                armed = true
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = stringResource(if (armed) R.string.finish_run_confirm else R.string.finish_run),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/** How long Finish waits for the second tap. */
+private const val FINISH_CONFIRM_MS = 3_000L
 
 /** "Set 3 done · 60 kg × 8", or "No sets yet". */
 @Composable

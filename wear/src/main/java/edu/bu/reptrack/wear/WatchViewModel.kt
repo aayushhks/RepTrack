@@ -22,13 +22,15 @@ import kotlinx.coroutines.tasks.await
 data class WatchUiState(
     /** The workout on the phone, or null when there is none. */
     val workout: WorkoutOnWatch? = null,
+    /** The walk or run on the phone, or null when there is none. */
+    val run: RunOnWatch? = null,
     /** Beats per minute, or null with no reading yet. */
     val heartRate: Int? = null,
 )
 
 /**
- * Listens to the phone over the Data Layer and keeps the latest workout. When the app opens it
- * also reads the workout already there, so a workout started before the watch app was opened shows.
+ * Listens to the phone over the Data Layer and keeps the latest workout and run. When the app
+ * opens it also reads the ones already there, so one started before the watch app was opened shows.
  */
 class WatchViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -38,17 +40,21 @@ class WatchViewModel(application: Application) : AndroidViewModel(application) {
     private val heartRateMonitor = HeartRateMonitor(application)
 
     private val workout = MutableStateFlow<WorkoutOnWatch?>(null)
+    private val run = MutableStateFlow<RunOnWatch?>(null)
     private val heartRate = MutableStateFlow<Int?>(null)
     private var heartRateJob: Job? = null
 
-    val uiState: StateFlow<WatchUiState> = combine(workout, heartRate) { workout, bpm -> WatchUiState(workout, bpm) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, WatchUiState())
+    val uiState: StateFlow<WatchUiState> = combine(workout, run, heartRate) { workout, run, bpm ->
+        WatchUiState(workout = workout, run = run, heartRate = bpm)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, WatchUiState())
 
     private val listener = DataClient.OnDataChangedListener { events ->
         // The events are only valid inside this call, so each one is read right away.
         events.forEach { event ->
-            if (event.dataItem.uri.path == WatchPaths.WORKOUT) {
-                workout.value = if (event.type == DataEvent.TYPE_DELETED) null else read(event.dataItem)
+            val deleted = event.type == DataEvent.TYPE_DELETED
+            when (event.dataItem.uri.path) {
+                WatchPaths.WORKOUT -> workout.value = if (deleted) null else read(event.dataItem)
+                WatchPaths.RUN -> run.value = if (deleted) null else readRun(event.dataItem)
             }
         }
     }
@@ -60,6 +66,7 @@ class WatchViewModel(application: Application) : AndroidViewModel(application) {
                 val items = dataClient.dataItems.await()
                 try {
                     items.firstOrNull { it.uri.path == WatchPaths.WORKOUT }?.let { workout.value = read(it) }
+                    items.firstOrNull { it.uri.path == WatchPaths.RUN }?.let { run.value = readRun(it) }
                 } finally {
                     items.release()
                 }
@@ -100,13 +107,37 @@ class WatchViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Asks the phone to finish the run and save it. The phone deletes the run when it is saved,
+     * and the watch goes back to waiting.
+     */
+    fun finishRun() {
+        val current = run.value ?: return
+        if (!current.canFinish) return
+        viewModelScope.launch {
+            try {
+                val phone = current.phoneNodeId ?: nodeClient.connectedNodes.await().firstOrNull()?.id ?: return@launch
+                messageClient.sendMessage(phone, WatchPaths.FINISH_RUN, ByteArray(0)).await()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // The phone is out of reach. The run goes on there, and Finish can be tapped again.
+            }
+        }
+    }
+
     override fun onCleared() {
         dataClient.removeListener(listener)
     }
 
-    private fun read(item: DataItem): WorkoutOnWatch? {
+    private fun read(item: DataItem): WorkoutOnWatch? =
+        WorkoutOnWatch.fromMap(valuesOf(item), receivedAt = System.currentTimeMillis(), phoneNodeId = item.uri.host)
+
+    private fun readRun(item: DataItem): RunOnWatch? =
+        RunOnWatch.fromMap(valuesOf(item), receivedAt = System.currentTimeMillis(), phoneNodeId = item.uri.host)
+
+    private fun valuesOf(item: DataItem): Map<String, Any?> {
         val map = DataMapItem.fromDataItem(item).dataMap
-        val values = map.keySet().associateWith { key -> map.get<Any?>(key) }
-        return WorkoutOnWatch.fromMap(values, receivedAt = System.currentTimeMillis(), phoneNodeId = item.uri.host)
+        return map.keySet().associateWith { key -> map.get<Any?>(key) }
     }
 }

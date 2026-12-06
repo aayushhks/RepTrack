@@ -8,6 +8,10 @@ import edu.bu.reptrack.testing.FakeLocationTracker
 import edu.bu.reptrack.testing.FakeProfileRepository
 import edu.bu.reptrack.testing.FakeRunRepository
 import edu.bu.reptrack.testing.FakeRunServiceController
+import edu.bu.reptrack.testing.FakeWatchSync
+import edu.bu.reptrack.domain.units.DistanceUnit
+import edu.bu.reptrack.domain.units.UnitPrefs
+import kotlinx.coroutines.flow.flowOf
 import edu.bu.reptrack.testing.MainDispatcherRule
 import edu.bu.reptrack.testing.pointNorth
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -39,9 +43,11 @@ class RunViewModelTest {
 
     private lateinit var recorder: RunRecorder
 
-    private fun TestScope.newViewModel(): RunViewModel {
+    private val watch = FakeWatchSync()
+
+    private fun TestScope.newViewModel(units: UnitPrefs = UnitPrefs()): RunViewModel {
         recorder = RunRecorder(tracker, backgroundScope + UnconfinedTestDispatcher(testScheduler)) { clock }
-        val viewModel = RunViewModel(recorder, runs, service, profiles) { clock }
+        val viewModel = RunViewModel(recorder, runs, service, profiles, units = flowOf(units), watch = watch) { clock }
         // uiState only updates while someone collects it, like the screen does.
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
         return viewModel
@@ -241,5 +247,95 @@ class RunViewModelTest {
 
         assertEquals(1, runs.saved.size)
         assertEquals(RunOutcome.SAVED, viewModel.uiState.value.outcome)
+    }
+
+    // ---- The watch ----
+
+    @Test
+    fun beforeARun_theWatchShowsNothing() = runTest {
+        newViewModel()
+
+        assertNull(watch.latestRun)
+    }
+
+    @Test
+    fun aRun_showsOnTheWatch_andTheDistanceFollows() = runTest {
+        newViewModel().start()
+        runCurrent()
+
+        val first = watch.latestRun!!
+        assertEquals(clock, first.startedAt)
+        assertTrue(first.waitingForGps)
+        assertFalse(first.canFinish)
+
+        runMeters(100)
+        clock += 30_000
+        advanceTimeBy(1_001)
+
+        val later = watch.latestRun!!
+        assertEquals(100.0, later.distanceM, 0.5)
+        assertFalse(later.waitingForGps)
+        assertTrue(later.canFinish)
+        assertFalse(later.miles)
+    }
+
+    @Test
+    fun standingStill_doesNotKeepSendingToTheWatch() = runTest {
+        newViewModel().start()
+        runCurrent()
+        val sent = watch.shownRuns.size
+
+        // The watch counts the time itself: with no new distance, nothing new is sent.
+        clock += 5_000
+        advanceTimeBy(5_001)
+
+        assertEquals(sent, watch.shownRuns.size)
+    }
+
+    @Test
+    fun milesOnThePhone_meansMilesOnTheWatch() = runTest {
+        newViewModel(UnitPrefs(distance = DistanceUnit.MI)).start()
+        runCurrent()
+
+        assertTrue(watch.latestRun!!.miles)
+    }
+
+    @Test
+    fun finishOnTheWatch_savesTheRun_andClearsTheWatch() = runTest {
+        val viewModel = newViewModel()
+        viewModel.start()
+        runMeters(200)
+        advanceTimeBy(1_001)
+
+        watch.tapFinishRun()
+        runCurrent()
+
+        assertEquals(1, runs.saved.size)
+        assertEquals(RunOutcome.SAVED, viewModel.uiState.value.outcome)
+        assertNull(watch.latestRun)
+    }
+
+    @Test
+    fun finishOnTheWatch_beforeTenMeters_doesNothing() = runTest {
+        val viewModel = newViewModel()
+        viewModel.start()
+
+        watch.tapFinishRun()
+        runCurrent()
+
+        assertTrue(runs.saved.isEmpty())
+        assertTrue(viewModel.uiState.value.isRunning)
+    }
+
+    @Test
+    fun discarding_clearsTheWatch() = runTest {
+        val viewModel = newViewModel()
+        viewModel.start()
+        runCurrent()
+
+        viewModel.discard()
+        runCurrent()
+
+        assertNull(watch.latestRun)
     }
 }
