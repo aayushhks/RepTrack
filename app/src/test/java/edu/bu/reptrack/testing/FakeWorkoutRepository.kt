@@ -5,6 +5,7 @@ import edu.bu.reptrack.domain.workout.FinishedSet
 import edu.bu.reptrack.domain.workout.LiftHistory
 import edu.bu.reptrack.domain.workout.LoggedSet
 import edu.bu.reptrack.domain.workout.SessionSummary
+import edu.bu.reptrack.domain.workout.UnfinishedWorkout
 import edu.bu.reptrack.domain.workout.WorkoutSession
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,7 @@ class FakeWorkoutRepository(
     val allSets: List<LoggedSet> get() = sets.value
 
     override suspend fun startSession(routineId: String?, name: String): Long {
+        sessions.value.filter { it.finishedAt == null }.forEach { saveUnfinished(it.id) }
         val id = nextSessionId++
         sessions.value = sessions.value + WorkoutSession(id, routineId, name, startedAt = now(), finishedAt = null)
         return id
@@ -81,6 +83,29 @@ class FakeWorkoutRepository(
     override suspend fun deleteSession(sessionId: Long) {
         sessions.value = sessions.value.filter { it.id != sessionId }
         sets.value = sets.value.filter { it.sessionId != sessionId }
+    }
+
+    override fun observeUnfinished(): Flow<UnfinishedWorkout?> =
+        combine(sessions, sets) { sessionList, setList ->
+            sessionList
+                .filter { it.finishedAt == null }
+                .mapNotNull { session ->
+                    val own = setList.filter { it.sessionId == session.id }
+                    if (own.isEmpty()) null else UnfinishedWorkout(session, own.size, own.maxOf { it.loggedAt })
+                }
+                .maxWithOrNull(compareBy<UnfinishedWorkout> { it.lastSetAt }.thenBy { it.session.id })
+        }
+
+    override suspend fun saveUnfinished(sessionId: Long) {
+        val session = sessions.value.firstOrNull { it.id == sessionId } ?: return
+        if (session.finishedAt != null) return
+        val lastSetAt = sets.value.filter { it.sessionId == sessionId }.maxOfOrNull { it.loggedAt }
+        if (lastSetAt == null) {
+            deleteSession(sessionId)
+        } else {
+            val end = maxOf(lastSetAt, session.startedAt)
+            sessions.value = sessions.value.map { if (it.id == sessionId) it.copy(finishedAt = end) else it }
+        }
     }
 
     override fun observeHistory(): Flow<List<SessionSummary>> =

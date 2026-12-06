@@ -27,3 +27,14 @@ data class SessionSummary(
     val setCount: Int,
     val totalVolumeKg: Float,
 )
+
+/**
+ * A workout that was started but never finished or discarded, for example because the app was
+ * closed from recent apps or the phone restarted. Its sets are saved, so it can be picked up again.
+ */
+data class UnfinishedWorkout(
+    val session: WorkoutSession,
+    val setCount: Int,
+    /** When its last set was logged. Saving it to history ends it here, not when the user taps Save. */
+    val lastSetAt: Long,
+)

@@ -22,6 +22,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -371,5 +372,59 @@ class WorkoutsViewModelTest {
 
         assertTrue(viewModel.uiState.value.saveFailed)
         assertNull(viewModel.uiState.value.createdRoutineId)
+    }
+
+    // ---- A workout left unfinished ----
+
+    @Test
+    fun noUnfinishedWorkout_showsNoCard() = runTest {
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+
+        assertNull(viewModel.uiState.value.unfinished)
+    }
+
+    @Test
+    fun aWorkoutLeftUnfinished_isOffered_withItsSets() = runTest {
+        val id = workouts.startSession("push", "Push")
+        workouts.addSet(id, "Bench press", 60f, 8)
+        clock += 60_000L
+        workouts.addSet(id, "Bench press", 60f, 6)
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+
+        val unfinished = viewModel.uiState.value.unfinished!!
+        assertEquals(id, unfinished.session.id)
+        assertEquals("Push", unfinished.session.name)
+        assertEquals(2, unfinished.setCount)
+        assertEquals(clock, unfinished.lastSetAt)
+        // It is not in the history, so the week and streak do not count it yet.
+        assertEquals(0, viewModel.uiState.value.workoutsThisWeek)
+    }
+
+    @Test
+    fun aStartedWorkoutWithNoSets_isNotOffered() = runTest {
+        workouts.startSession("push", "Push")
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+
+        assertNull(viewModel.uiState.value.unfinished)
+    }
+
+    @Test
+    fun savingIt_putsItInTheHistory_endingAtItsLastSet() = runTest {
+        val id = workouts.startSession("push", "Push")
+        workouts.addSet(id, "Bench press", 60f, 8)
+        val lastSetAt = clock
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+        clock += 86_400_000L
+
+        viewModel.saveUnfinished()
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.unfinished)
+        assertEquals(lastSetAt, workouts.allSessions.single().finishedAt)
+        assertEquals(1, viewModel.uiState.value.workoutsThisWeek)
     }
 }

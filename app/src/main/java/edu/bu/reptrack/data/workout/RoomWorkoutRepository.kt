@@ -4,6 +4,7 @@ import edu.bu.reptrack.domain.workout.FinishedSet
 import edu.bu.reptrack.domain.workout.LiftHistory
 import edu.bu.reptrack.domain.workout.LoggedSet
 import edu.bu.reptrack.domain.workout.SessionSummary
+import edu.bu.reptrack.domain.workout.UnfinishedWorkout
 import edu.bu.reptrack.domain.workout.WorkoutSession
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -20,7 +21,7 @@ class RoomWorkoutRepository(
 ) : WorkoutRepository {
 
     override suspend fun startSession(routineId: String?, name: String): Long =
-        dao.insertSession(
+        dao.startSession(
             WorkoutSessionEntity(
                 routineId = routineId,
                 name = name,
@@ -52,6 +53,13 @@ class RoomWorkoutRepository(
 
     override suspend fun deleteSession(sessionId: Long) {
         dao.deleteSession(sessionId)
+    }
+
+    override fun observeUnfinished(): Flow<UnfinishedWorkout?> =
+        dao.observeUnfinished().map { rows -> rows.firstOrNull()?.toDomain() }
+
+    override suspend fun saveUnfinished(sessionId: Long) {
+        dao.saveAsItWas(sessionId)
     }
 
     override fun observeHistory(): Flow<List<SessionSummary>> =
@@ -98,4 +106,10 @@ private fun SessionSummaryRow.toDomain() = SessionSummary(
     exerciseCount = exerciseCount,
     setCount = setCount,
     totalVolumeKg = totalVolumeKg.toFloat(),
+)
+
+private fun UnfinishedSessionRow.toDomain() = UnfinishedWorkout(
+    session = session.toDomain(),
+    setCount = setCount,
+    lastSetAt = lastSetAt,
 )
