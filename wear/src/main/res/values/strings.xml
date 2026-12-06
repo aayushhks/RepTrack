@@ -15,7 +15,10 @@
     <!-- Example: "Up next: Bench press" -->
     <string name="up_next">Up next: %1$s</string>
     <!-- Example: "12:07 · 5 sets" -->
-    <string name="workout_totals">%1$s · %2$d sets</string>
+    <plurals name="workout_totals">
+        <item quantity="one">%1$s · %2$d set</item>
+        <item quantity="other">%1$s · %2$d sets</item>
+    </plurals>
     <!-- Example: "128 bpm" -->
     <string name="heart_rate">%1$d bpm</string>
     <string name="heart_rate_none">-- bpm</string>

@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -220,7 +221,7 @@ private fun Totals(workout: WorkoutOnWatch) {
         }
     }
     Text(
-        text = stringResource(R.string.workout_totals, WatchFormat.clock(elapsedMs), workout.totalSets),
+        text = pluralStringResource(R.plurals.workout_totals, workout.totalSets, WatchFormat.clock(elapsedMs), workout.totalSets),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
