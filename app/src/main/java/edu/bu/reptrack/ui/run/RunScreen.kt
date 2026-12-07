@@ -39,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -102,7 +103,13 @@ fun RunRoute(
         viewModel.onPermissionResult(granted = precise || approximate, approximateOnly = !precise && approximate)
     }
 
-    BackHandler(enabled = state.outcome == null) { viewModel.requestLeave() }
+    DisposableEffect(viewModel) {
+        viewModel.onScreenShown()
+        onDispose { viewModel.onScreenHidden() }
+    }
+
+    // Back and the close button only leave the screen: a run keeps going, and the app shows a bar to come back.
+    BackHandler { onLeave() }
 
     LaunchedEffect(state.outcome) {
         when (state.outcome) {
@@ -110,6 +117,7 @@ fun RunRoute(
             RunOutcome.DISCARDED -> onLeave()
             null -> Unit
         }
+        if (state.outcome != null) viewModel.onOutcomeHandled()
     }
 
     RunScreen(
@@ -119,7 +127,8 @@ fun RunRoute(
             if (missing.isEmpty()) viewModel.start() else permissionLauncher.launch(missing.toTypedArray())
         },
         onFinish = viewModel::finish,
-        onClose = viewModel::requestLeave,
+        onClose = onLeave,
+        onDiscard = viewModel::requestLeave,
         onOpenSettings = { context.openAppSettings() },
         modifier = modifier,
     )
@@ -156,6 +165,8 @@ fun RunScreen(
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Discard was tapped while a run goes on. */
+    onDiscard: () -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -275,14 +286,14 @@ fun RunScreen(
                             .testTag("run_save_error"),
                     )
                 }
-                Buttons(state = state, onStart = onStart, onFinish = onFinish, onClose = onClose)
+                Buttons(state = state, onStart = onStart, onFinish = onFinish, onDiscard = onDiscard)
             }
         }
     }
 }
 
 @Composable
-private fun Buttons(state: RunUiState, onStart: () -> Unit, onFinish: () -> Unit, onClose: () -> Unit) {
+private fun Buttons(state: RunUiState, onStart: () -> Unit, onFinish: () -> Unit, onDiscard: () -> Unit) {
     val limeButton = ButtonDefaults.buttonColors(
         containerColor = Lime,
         contentColor = Ink,
@@ -307,7 +318,7 @@ private fun Buttons(state: RunUiState, onStart: () -> Unit, onFinish: () -> Unit
         state.isRunning -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
-                    onClick = onClose,
+                    onClick = onDiscard,
                     border = BorderStroke(1.dp, Chalk.copy(alpha = 0.3f)),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Chalk),
                     modifier = Modifier

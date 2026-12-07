@@ -127,6 +127,24 @@ fun ProfileRoute(
             },
         )
     }
+
+    if (state.showBackupFailedDialog) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissBackupFailed,
+            title = { Text(stringResource(R.string.profile_sign_out_unsaved_title)) },
+            text = { Text(stringResource(R.string.profile_sign_out_unsaved_message)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::signOutAnyway, modifier = Modifier.testTag("sign_out_anyway")) {
+                    Text(stringResource(R.string.profile_sign_out_anyway), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissBackupFailed) {
+                    Text(stringResource(R.string.session_cancel))
+                }
+            },
+        )
+    }
 }
 
 /** Profile tab: who you are, your stats, this week, your account. Stateless. */

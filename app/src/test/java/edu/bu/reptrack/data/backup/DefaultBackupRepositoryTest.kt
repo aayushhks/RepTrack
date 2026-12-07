@@ -205,4 +205,75 @@ class DefaultBackupRepositoryTest {
         auth.signIn("b@bu.edu", "pw")
         assertNull(repository.lastBackupAt.first())
     }
+
+    @Test
+    fun prepareAccount_forADifferentAccount_deletesThePhonesDataAndBringsDownTheOwnBackup() = runTest {
+        owner.set("someone-else")
+        val theirs = BackupSnapshot(weights = listOf(BackupWeight(7_000L, 70f)))
+        cloud.stored["u1"] = theirs
+        val repository = repository(FakeAuthRepository(user))
+
+        repository.prepareAccount()
+
+        assertEquals(1, local.clearCalls)
+        assertEquals(listOf(theirs), local.merged)
+        assertEquals("u1", owner.uid.first())
+    }
+
+    @Test
+    fun prepareWithoutAccount_onAPhoneAnAccountOwns_deletesItsData() = runTest {
+        owner.set("u1")
+        val repository = repository(FakeAuthRepository(initialUser = null))
+
+        repository.prepareWithoutAccount()
+
+        assertEquals(1, local.clearCalls)
+        assertEquals(BackupSnapshot(), local.snapshot)
+        assertNull(owner.uid.first())
+    }
+
+    @Test
+    fun prepareWithoutAccount_onAPhoneNobodyOwns_keepsTheData() = runTest {
+        val repository = repository(FakeAuthRepository(initialUser = null))
+
+        repository.prepareWithoutAccount()
+
+        assertEquals(0, local.clearCalls)
+        assertEquals(snapshot, local.snapshot)
+    }
+
+    @Test
+    fun prepareAccount_forANewAccount_leavesThePhoneEmptyAndOwned() = runTest {
+        owner.set("someone-else")
+        val repository = repository(FakeAuthRepository(user))
+
+        repository.prepareAccount()
+
+        assertEquals(BackupSnapshot(), local.snapshot)
+        assertTrue(local.merged.isEmpty())
+        assertEquals("u1", owner.uid.first())
+    }
+
+    @Test
+    fun prepareAccount_forTheSameAccount_keepsTheData() = runTest {
+        owner.set("u1")
+        val repository = repository(FakeAuthRepository(user))
+
+        repository.prepareAccount()
+
+        assertEquals(0, local.clearCalls)
+        assertEquals(snapshot, local.snapshot)
+    }
+
+    @Test
+    fun prepareAccount_offline_stillClearsAnotherAccountsData_andRetriesLater() = runTest {
+        owner.set("someone-else")
+        cloud.failure = java.io.IOException("offline")
+        val repository = repository(FakeAuthRepository(user))
+
+        repository.prepareAccount()
+
+        assertEquals(1, local.clearCalls)
+        assertNull(owner.uid.first())
+    }
 }

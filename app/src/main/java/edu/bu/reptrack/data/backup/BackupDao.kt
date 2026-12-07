@@ -5,6 +5,8 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
 import edu.bu.reptrack.data.run.RunEntity
+import edu.bu.reptrack.data.run.RunRouteEntity
+import edu.bu.reptrack.data.run.RunWithRoute
 import edu.bu.reptrack.data.weight.WeightEntity
 import edu.bu.reptrack.data.workout.WorkoutSessionEntity
 import edu.bu.reptrack.data.workout.WorkoutSetEntity
@@ -27,8 +29,9 @@ abstract class BackupDao {
     )
     abstract suspend fun setsOfFinishedSessions(): List<WorkoutSetEntity>
 
+    @Transaction
     @Query("SELECT * FROM runs ORDER BY started_at ASC")
-    abstract suspend fun runs(): List<RunEntity>
+    abstract suspend fun runsWithRoutes(): List<RunWithRoute>
 
     @Query("SELECT * FROM weights ORDER BY logged_at ASC, id ASC")
     abstract suspend fun weights(): List<WeightEntity>
@@ -62,6 +65,9 @@ abstract class BackupDao {
     abstract suspend fun insertRun(run: RunEntity): Long
 
     @Insert
+    abstract suspend fun insertRoute(route: RunRouteEntity)
+
+    @Insert
     abstract suspend fun insertWeight(weight: WeightEntity): Long
 
     /** Saves the workout and its sets together, or nothing. Returns false when it was already there. */
@@ -74,9 +80,10 @@ abstract class BackupDao {
     }
 
     @Transaction
-    open suspend fun restoreRun(run: RunEntity): Boolean {
+    open suspend fun restoreRun(run: RunEntity, polyline: String?): Boolean {
         if (countRunsStartedAt(run.startedAt) > 0) return false
-        insertRun(run.copy(id = 0))
+        val id = insertRun(run.copy(id = 0))
+        if (polyline != null) insertRoute(RunRouteEntity(runId = id, polyline = polyline))
         return true
     }
 
@@ -85,5 +92,43 @@ abstract class BackupDao {
         if (countWeightsLoggedAt(weight.loggedAt) > 0) return false
         insertWeight(weight.copy(id = 0))
         return true
+    }
+
+    // Deleting a workout or a run also deletes its sets or route (ON DELETE CASCADE).
+    @Query("DELETE FROM workout_sessions")
+    abstract suspend fun deleteWorkouts()
+
+    @Query("DELETE FROM runs")
+    abstract suspend fun deleteRuns()
+
+    @Query("DELETE FROM weights")
+    abstract suspend fun deleteWeights()
+
+    @Query("DELETE FROM routine_exercises")
+    abstract suspend fun deleteRoutineExercises()
+
+    @Query("DELETE FROM training_days")
+    abstract suspend fun deleteTrainingDays()
+
+    @Query("DELETE FROM custom_routines")
+    abstract suspend fun deleteCustomRoutines()
+
+    @Query("DELETE FROM plan_schedule")
+    abstract suspend fun deletePlanSchedule()
+
+    @Query("DELETE FROM routine_targets")
+    abstract suspend fun deleteRoutineTargets()
+
+    /** Removes everything a person made: workouts, runs with their routes, weigh-ins and the plan. */
+    @Transaction
+    open suspend fun deleteAllUserData() {
+        deleteWorkouts()
+        deleteRuns()
+        deleteWeights()
+        deleteRoutineExercises()
+        deleteTrainingDays()
+        deleteCustomRoutines()
+        deletePlanSchedule()
+        deleteRoutineTargets()
     }
 }

@@ -11,6 +11,7 @@ import edu.bu.reptrack.RepTrackApplication
 import edu.bu.reptrack.data.auth.AuthError
 import edu.bu.reptrack.data.auth.AuthRepository
 import edu.bu.reptrack.data.auth.AuthResult
+import edu.bu.reptrack.data.backup.BackupRepository
 import edu.bu.reptrack.data.profile.ProfileRepository
 import edu.bu.reptrack.domain.auth.CredentialsValidator
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +36,8 @@ data class SignInUiState(
     val authError: AuthError? = null,
     val isLoading: Boolean = false,
     val isDone: Boolean = false,
+    /** True when the app was used without an account, so the workouts on the phone go to the account that signs in. */
+    val usesPhoneData: Boolean = false,
 )
 
 /**
@@ -45,6 +48,7 @@ data class SignInUiState(
 class SignInViewModel(
     private val authRepository: AuthRepository,
     private val profileRepository: ProfileRepository,
+    private val backupRepository: BackupRepository,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
 
@@ -63,12 +67,16 @@ class SignInViewModel(
 
     private val inMemory = MutableStateFlow(InMemory())
 
-    val uiState: StateFlow<SignInUiState> = combine(email, mode, inMemory) { emailText, modeName, memory ->
-        buildState(emailText, modeName, memory)
+    private val usesPhoneData = combine(profileRepository.skippedSignIn, backupRepository.phoneHasNoOwner) { skipped, noOwner ->
+        skipped && noOwner
+    }
+
+    val uiState: StateFlow<SignInUiState> = combine(email, mode, inMemory, usesPhoneData) { emailText, modeName, memory, phoneData ->
+        buildState(emailText, modeName, memory, phoneData)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
-        initialValue = buildState(email.value, mode.value, inMemory.value),
+        initialValue = buildState(email.value, mode.value, inMemory.value, usesPhoneData = false),
     )
 
     fun onEmailChange(text: String) {
@@ -114,15 +122,21 @@ class SignInViewModel(
                 authRepository.createAccount(emailText, password)
             }
             when (result) {
-                AuthResult.Success -> inMemory.update { it.copy(isLoading = false, isDone = true, password = "") }
+                AuthResult.Success -> {
+                    // Done only once the phone holds this account's own data, so goal setup is shown (or
+                    // skipped) for the right account and another account's workouts never show up.
+                    backupRepository.prepareAccount()
+                    inMemory.update { it.copy(isLoading = false, isDone = true, password = "") }
+                }
                 is AuthResult.Failure -> inMemory.update { it.copy(isLoading = false, authError = result.error) }
             }
         }
     }
 
-    /** "Use without an account": remember the choice so the app does not ask again. */
+    /** "Use without an account": remember the choice so the app does not ask again. An account's data on the phone is deleted first. */
     fun skip() {
         viewModelScope.launch {
+            backupRepository.prepareWithoutAccount()
             profileRepository.skipSignIn()
             inMemory.update { it.copy(isDone = true) }
         }
@@ -130,7 +144,7 @@ class SignInViewModel(
 
     private fun currentMode(): SignInMode = SignInMode.valueOf(mode.value)
 
-    private fun buildState(emailText: String, modeName: String, memory: InMemory) = SignInUiState(
+    private fun buildState(emailText: String, modeName: String, memory: InMemory, usesPhoneData: Boolean) = SignInUiState(
         email = emailText,
         password = memory.password,
         mode = SignInMode.valueOf(modeName),
@@ -139,6 +153,7 @@ class SignInViewModel(
         authError = memory.authError,
         isLoading = memory.isLoading,
         isDone = memory.isDone,
+        usesPhoneData = usesPhoneData,
     )
 
     companion object {
@@ -151,6 +166,7 @@ class SignInViewModel(
                 SignInViewModel(
                     app.container.authRepository,
                     app.container.profileRepository,
+                    app.container.backupRepository,
                     createSavedStateHandle(),
                 )
             }

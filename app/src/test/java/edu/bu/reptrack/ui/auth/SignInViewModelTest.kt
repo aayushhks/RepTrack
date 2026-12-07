@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import edu.bu.reptrack.data.auth.AuthError
 import edu.bu.reptrack.data.auth.AuthResult
 import edu.bu.reptrack.testing.FakeAuthRepository
+import edu.bu.reptrack.testing.FakeBackupRepository
 import edu.bu.reptrack.testing.FakeProfileRepository
 import edu.bu.reptrack.testing.MainDispatcherRule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -24,9 +25,10 @@ class SignInViewModelTest {
 
     private val auth = FakeAuthRepository()
     private val profile = FakeProfileRepository()
+    private val backup = FakeBackupRepository()
 
     private fun newViewModel(savedState: SavedStateHandle = SavedStateHandle()) =
-        SignInViewModel(auth, profile, savedState)
+        SignInViewModel(auth, profile, backup, savedState)
 
     private fun SignInViewModel.fillValidForm() {
         onEmailChange("runner@bu.edu")
@@ -78,6 +80,33 @@ class SignInViewModelTest {
         assertFalse(state.emailInvalid)
         assertFalse(state.isDone)
         assertTrue(auth.signInCalls.isEmpty())
+    }
+
+    @Test
+    fun success_preparesTheAccountsData_beforeFinishing() = runTest {
+        val viewModel = newViewModel()
+        viewModel.fillValidForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        assertEquals(1, backup.prepareCalls)
+        assertTrue(viewModel.uiState.value.isDone)
+    }
+
+    @Test
+    fun usesPhoneData_onlyWhenTheAppWasUsedWithoutAnAccountAndNoAccountOwnsThePhone() = runTest {
+        profile.skipSignIn()
+        backup.noOwner.value = true
+        val viewModel = newViewModel()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.usesPhoneData)
+
+        backup.noOwner.value = false
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.usesPhoneData)
     }
 
     @Test
@@ -193,5 +222,6 @@ class SignInViewModelTest {
         assertTrue(profile.signInSkipped)
         assertTrue(viewModel.uiState.value.isDone)
         assertTrue(auth.signInCalls.isEmpty())
+        assertEquals(1, backup.prepareWithoutAccountCalls)
     }
 }

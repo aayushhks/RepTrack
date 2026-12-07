@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Backup is additive: it uploads everything on the phone and never deletes from the cloud, and a
@@ -18,8 +21,9 @@ import kotlinx.coroutines.flow.flowOf
  * never wipe the backup it is about to restore.
  *
  * The data on the phone belongs to one account (see [BackupOwner]). The first account to back up or
- * restore claims it. A different account is held back until the user chooses to use the data
- * with it, so two accounts on one phone never mix their data.
+ * restore claims it. When a different account signs in, [prepareAccount] deletes the data of the
+ * old one and brings down the new account's own backup, so two accounts on one phone never mix
+ * their data.
  */
 class DefaultBackupRepository(
     private val auth: AuthRepository,
@@ -30,6 +34,9 @@ class DefaultBackupRepository(
     private val now: () -> Long = System::currentTimeMillis,
 ) : BackupRepository {
 
+    // Keeps a backup from the background worker and the sign-in preparation from running together.
+    private val lock = Mutex()
+
     @OptIn(ExperimentalCoroutinesApi::class)
     override val lastBackupAt: Flow<Long?> = auth.currentUser.flatMapLatest { user ->
         if (user == null) flowOf(null) else stamp.lastBackup(user.uid)
@@ -39,11 +46,46 @@ class DefaultBackupRepository(
         user != null && ownerUid != null && ownerUid != user.uid
     }
 
+    override val phoneHasNoOwner: Flow<Boolean> = owner.uid.map { it == null }
+
     override suspend fun useDataWithCurrentAccount() {
         auth.currentUser.first()?.let { owner.set(it.uid) }
     }
 
-    override suspend fun backUp(): BackupResult {
+    override suspend fun prepareAccount() {
+        val uid = auth.currentUser.first()?.uid ?: return
+        lock.withLock {
+            try {
+                val current = owner.uid.first()
+                if (current != null && current != uid) {
+                    local.clear()
+                    owner.clear()
+                }
+                if (owner.uid.first() == null) {
+                    val existing = cloud.download(uid)
+                    if (!existing.isEmpty) local.merge(existing)
+                    owner.set(uid)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Offline: the phone has no owner yet, so the next backup downloads the account's data.
+            }
+        }
+    }
+
+    override suspend fun prepareWithoutAccount() {
+        lock.withLock {
+            if (owner.uid.first() != null) {
+                local.clear()
+                owner.clear()
+            }
+        }
+    }
+
+    override suspend fun backUp(): BackupResult = lock.withLock { backUpLocked() }
+
+    private suspend fun backUpLocked(): BackupResult {
         val uid = auth.currentUser.first()?.uid ?: return BackupResult.NotSignedIn
         return try {
             val current = owner.uid.first()

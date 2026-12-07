@@ -30,5 +30,8 @@ interface ProfileRepository {
 
     suspend fun skipSetup()
 
+    /** Forgets the profile and that setup was done, so the next account is asked to set up. Units and theme stay. */
+    suspend fun clearProfile()
+
     suspend fun skipSignIn()
 }

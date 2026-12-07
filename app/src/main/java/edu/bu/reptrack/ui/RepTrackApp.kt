@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -32,6 +33,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -60,7 +62,9 @@ import edu.bu.reptrack.ui.session.SessionPickerRoute
 import edu.bu.reptrack.ui.session.WorkoutSessionRoute
 import edu.bu.reptrack.ui.setup.GoalSetupRoute
 import edu.bu.reptrack.ui.run.RunDetailRoute
+import edu.bu.reptrack.ui.run.RunInProgressBar
 import edu.bu.reptrack.ui.run.RunRoute
+import edu.bu.reptrack.ui.run.RunViewModel
 import edu.bu.reptrack.ui.run.story.RunStoryRoute
 import edu.bu.reptrack.ui.workouts.WorkoutsRoute
 
@@ -98,6 +102,7 @@ private fun FirstScreen.route(): String = when (this) {
 private val fullScreenRoutes = setOf(
     Routes.SIGN_IN,
     Routes.GOAL_SETUP,
+    Routes.EDIT_STATS,
     Routes.WORKOUT_SESSION,
     Routes.SESSION_PICK,
     Routes.RUN,
@@ -105,6 +110,22 @@ private val fullScreenRoutes = setOf(
     // Opened from a workout, which is full screen too.
     Routes.HOW_TO,
     Routes.SWAP_PICK,
+)
+
+/** The "run in progress" bar. It is its own composable so the clock ticking every second only redraws the bar. */
+@Composable
+private fun RunBar(viewModel: RunViewModel, onOpen: () -> Unit, insets: Boolean) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    RunInProgressBar(state = state, onOpen = onOpen, insets = insets)
+}
+
+/** Screens where the "run in progress" bar would be in the way: the run screen itself and the full-screen forms and workouts. */
+private val routesWithoutRunBar = setOf(
+    Routes.RUN,
+    Routes.SIGN_IN,
+    Routes.GOAL_SETUP,
+    Routes.EDIT_STATS,
+    Routes.WORKOUT_SESSION,
 )
 
 /**
@@ -135,10 +156,18 @@ fun RepTrackNavHost(
     isSetupDone: Boolean = false,
 ) {
     val navController = rememberNavController()
+    // One for as long as the activity lives, so a run goes on being followed (the bar below, the watch)
+    // after the run screen is left.
+    val runViewModel: RunViewModel = viewModel(
+        viewModelStoreOwner = checkNotNull(LocalViewModelStoreOwner.current),
+        factory = RunViewModel.Factory,
+    )
+    val isRunning by runViewModel.isRunning.collectAsStateWithLifecycle()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val currentRoute = currentDestination?.route ?: startRoute
     val showTabs = currentRoute !in fullScreenRoutes
+    val showRunBar = isRunning && currentRoute !in routesWithoutRunBar
     // Material's breakpoint: from 600 dp wide (tablets, foldables, phones in landscape) the tabs
     // move to a rail on the left, so they do not stretch across a wide screen.
     val useRail = LocalConfiguration.current.screenWidthDp >= RAIL_MIN_WIDTH_DP
@@ -149,26 +178,36 @@ fun RepTrackNavHost(
     Scaffold(
         modifier = modifier,
         bottomBar = {
-            if (showTabs && !useRail) {
-                NavigationBar(modifier = Modifier.testTag("nav_bar")) {
-                    TopLevelDestination.entries.forEach { destination ->
-                        NavigationBarItem(
-                            selected = isSelected(destination),
-                            onClick = { navController.navigateToTab(destination) },
-                            icon = {
-                                // The label below already names the tab, so the icon is decorative.
-                                Icon(painterResource(destination.iconRes), contentDescription = null)
-                            },
-                            label = { Text(stringResource(destination.labelRes)) },
-                            // The selected tab gets the lime pill, like every main action in the app.
-                            colors = NavigationBarItemDefaults.colors(
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
-                        )
+            Column {
+                if (showRunBar) {
+                    RunBar(
+                        viewModel = runViewModel,
+                        onOpen = { navController.navigate(Routes.RUN) { launchSingleTop = true } },
+                        // The tab bar already clears the system navigation bar. Without it, the run bar has to.
+                        insets = !(showTabs && !useRail),
+                    )
+                }
+                if (showTabs && !useRail) {
+                    NavigationBar(modifier = Modifier.testTag("nav_bar")) {
+                        TopLevelDestination.entries.forEach { destination ->
+                            NavigationBarItem(
+                                selected = isSelected(destination),
+                                onClick = { navController.navigateToTab(destination) },
+                                icon = {
+                                    // The label below already names the tab, so the icon is decorative.
+                                    Icon(painterResource(destination.iconRes), contentDescription = null)
+                                },
+                                label = { Text(stringResource(destination.labelRes)) },
+                                // The selected tab gets the lime pill, like every main action in the app.
+                                colors = NavigationBarItemDefaults.colors(
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -253,6 +292,14 @@ fun RepTrackNavHost(
                             }
                         },
                     )
+                }
+
+                composable(
+                    route = Routes.EDIT_STATS,
+                    enterTransition = { slideInFromRight() },
+                    popExitTransition = { slideOutToRight() },
+                ) {
+                    GoalSetupRoute(onFinished = { navController.popBackStack() }, editing = true)
                 }
 
                 // The Workouts tab is a nested graph: Workouts home, then a workout session on top.
@@ -354,6 +401,7 @@ fun RepTrackNavHost(
                         popExitTransition = { slideOutToRight() },
                     ) {
                         RunRoute(
+                            viewModel = runViewModel,
                             onFinished = { runId ->
                                 // Close the run, then show it on its map in the Progress tab, like
                                 // Strava does, so it can be shared right away. Back goes to the history.
@@ -483,8 +531,7 @@ fun RepTrackNavHost(
                 }
                 composable(TopLevelDestination.PROFILE.route) {
                     ProfileRoute(
-                        // Goal setup opens with the saved stats filled in, so it works as an edit screen.
-                        onEditStats = { navController.navigate(Routes.GOAL_SETUP) },
+                        onEditStats = { navController.navigate(Routes.EDIT_STATS) },
                         onSignIn = { navController.navigate(Routes.SIGN_IN) },
                         onSignedOut = {
                             // Clear everything, so Back from sign in leaves the app instead of showing the tabs.

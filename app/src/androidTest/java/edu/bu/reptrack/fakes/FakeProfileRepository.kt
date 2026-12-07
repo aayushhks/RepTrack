@@ -42,6 +42,11 @@ class FakeProfileRepository : ProfileRepository {
         setupDoneFlow.value = true
     }
 
+    override suspend fun clearProfile() {
+        profileFlow.value = null
+        setupDoneFlow.value = false
+    }
+
     override suspend fun skipSetup() {
         setupDoneFlow.value = true
     }

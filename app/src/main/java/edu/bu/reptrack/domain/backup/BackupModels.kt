@@ -20,13 +20,14 @@ data class BackupWorkout(
     val sets: List<BackupSet>,
 )
 
-/** Totals of a finished run. The route is not backed up: routes never leave the phone. */
+/** Totals of a finished run, and its route as an encoded polyline (null for runs saved without one). */
 data class BackupRun(
     val startedAt: Long,
     val finishedAt: Long,
     val distanceM: Double,
     val durationMs: Long,
     val calories: Int,
+    val polyline: String? = null,
 )
 
 data class BackupWeight(val loggedAt: Long, val weightKg: Float)

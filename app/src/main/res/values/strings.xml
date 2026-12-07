@@ -44,6 +44,9 @@
     <string name="setup_plan_label">Suggested plan</string>
     <string name="setup_plan_reason">Based on your goal and where you train. You can change it later.</string>
     <string name="setup_private_note">You can edit your stats any time.</string>
+    <string name="edit_stats_title">Edit your stats</string>
+    <string name="edit_stats_subtitle">Change your details any time. They stay on this phone, and in your backup if you sign in.</string>
+    <string name="edit_stats_save">Save</string>
     <string name="setup_start">Start my plan</string>
     <string name="setup_skip">Skip for now</string>
     <string name="error_not_number">Enter a number</string>
@@ -77,8 +80,8 @@
     <string name="workouts_start_routine">Start %1$s</string>
     <string name="workouts_cardio_label">Cardio</string>
     <string name="workouts_build_label">Make your own</string>
-    <string name="workouts_free_title">Start an empty workout</string>
-    <string name="workouts_free_message">Add exercises as you go.</string>
+    <string name="workouts_show_all">Show all %1$d workouts</string>
+    <string name="workouts_show_less">Show less</string>
     <string name="workouts_new_routine_title">New workout</string>
     <string name="workouts_new_routine_message">Name it, then pick your own exercises.</string>
     <string name="workouts_suggested_title">Suggested workouts</string>
@@ -349,6 +352,9 @@
     <string name="profile_sign_out">Sign out</string>
     <string name="profile_sign_out_title">Sign out?</string>
     <string name="profile_sign_out_message">Your workouts and stats stay on this phone. You can sign in again any time.</string>
+    <string name="profile_sign_out_unsaved_title">Backup not finished</string>
+    <string name="profile_sign_out_unsaved_message">Your latest changes couldn\'t be backed up. Sign out anyway?</string>
+    <string name="profile_sign_out_anyway">Sign out anyway</string>
     <string name="profile_backup_label">Backup</string>
     <string name="profile_backup_sign_in_note">Sign in to back up your workouts, runs and weigh-ins to the cloud.</string>
     <string name="profile_backup_note">Backs up your workouts, runs (totals only, never the route), weigh-ins, stats, your plan and the weights you plan for each exercise. It also runs by itself a little after something changes, and a new phone gets it back when you sign in.</string>
@@ -394,7 +400,7 @@
 
     <!-- Walk or run -->
     <string name="run_title">Walk or run</string>
-    <string name="run_close">Leave run</string>
+    <string name="run_close">Close. The run keeps going</string>
     <string name="run_ready">Tap Start when you are ready. Your route is saved on this phone only.</string>
     <string name="run_tracking">Tracking. You can lock your phone.</string>
     <string name="run_waiting_gps">Waiting for GPS…</string>
@@ -421,6 +427,8 @@
     <string name="run_leave_discard">Discard run</string>
     <string name="run_leave_keep">Keep going</string>
     <string name="run_notification_title">Run in progress</string>
+    <string name="run_bar_open">Back to the run</string>
+    <string name="run_bar_stats">%1$s · %2$s %3$s</string>
     <string name="run_notification_text">%1$s %2$s so far</string>
     <string name="run_channel_name">Run tracking</string>
     <string name="run_channel_description">Shows distance and time while a walk or run is being tracked.</string>
@@ -484,6 +492,7 @@
     <string name="sign_in_create_button">Create account</string>
     <string name="sign_in_switch_to_create">New here? Create an account</string>
     <string name="sign_in_switch_to_sign_in">Already have an account? Sign in</string>
+    <string name="sign_in_phone_data_note">The workouts on this phone will be added to your account.</string>
     <string name="sign_in_skip">Use without an account</string>
     <string name="sign_in_show_password">Show password</string>
     <string name="sign_in_hide_password">Hide password</string>

@@ -20,11 +20,20 @@ import kotlinx.coroutines.flow.map
 class FakeBackupRepository : BackupRepository {
     val lastBackup = MutableStateFlow<Long?>(null)
     val otherAccount = MutableStateFlow(false)
+    val noOwner = MutableStateFlow(false)
 
     @Volatile
     var useDataCalls = 0
 
+    @Volatile
+    var prepareCalls = 0
+
+    @Volatile
+    var prepareWithoutAccountCalls = 0
+
     override val belongsToOtherAccount: Flow<Boolean> = otherAccount
+
+    override val phoneHasNoOwner: Flow<Boolean> = noOwner
 
     override suspend fun useDataWithCurrentAccount() {
         useDataCalls++
@@ -49,6 +58,14 @@ class FakeBackupRepository : BackupRepository {
 
     override val lastBackupAt: Flow<Long?> = lastBackup
 
+    override suspend fun prepareAccount() {
+        prepareCalls++
+    }
+
+    override suspend fun prepareWithoutAccount() {
+        prepareWithoutAccountCalls++
+    }
+
     override suspend fun backUp(): BackupResult {
         backUpCalls++
         gate?.await()
@@ -65,6 +82,7 @@ class FakeBackupRepository : BackupRepository {
 /** In-memory [LocalBackupStore]: [snapshot] is what is "on the phone". */
 class FakeLocalBackupStore(var snapshot: BackupSnapshot = BackupSnapshot()) : LocalBackupStore {
     val merged = mutableListOf<BackupSnapshot>()
+    var clearCalls = 0
     var addedOnMerge = BackupCounts()
     private val changeFlow = MutableStateFlow(0)
 
@@ -73,6 +91,11 @@ class FakeLocalBackupStore(var snapshot: BackupSnapshot = BackupSnapshot()) : Lo
     override suspend fun merge(snapshot: BackupSnapshot): BackupCounts {
         merged += snapshot
         return addedOnMerge
+    }
+
+    override suspend fun clear() {
+        clearCalls++
+        snapshot = BackupSnapshot()
     }
 
     override fun changes(): Flow<Unit> = changeFlow.map { }
@@ -121,6 +144,10 @@ class FakeBackupOwner(initial: String? = null) : BackupOwner {
 
     override suspend fun set(uid: String) {
         owner.value = uid
+    }
+
+    override suspend fun clear() {
+        owner.value = null
     }
 }
 

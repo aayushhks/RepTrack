@@ -130,6 +130,52 @@ class ProfileViewModelTest {
     }
 
     @Test
+    fun signOut_triesALastBackupFirst_thenSignsOut() = runTest {
+        val viewModel = newViewModel(FakeAuthRepository(AuthUser("u1", "aayush@bu.edu")))
+        startCollecting(viewModel)
+
+        viewModel.signOut()
+        advanceUntilIdle()
+
+        assertEquals(1, backups.backUpCalls)
+        assertTrue(viewModel.uiState.value.signedOut)
+        assertFalse(viewModel.uiState.value.showBackupFailedDialog)
+    }
+
+    @Test
+    fun signOut_whenTheLastBackupFails_asksBeforeSigningOut() = runTest {
+        backups.nextBackup = BackupResult.Failed
+        val viewModel = newViewModel(FakeAuthRepository(AuthUser("u1", "aayush@bu.edu")))
+        startCollecting(viewModel)
+
+        viewModel.signOut()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.showBackupFailedDialog)
+        assertFalse(viewModel.uiState.value.signedOut)
+
+        viewModel.signOutAnyway()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.showBackupFailedDialog)
+        assertTrue(viewModel.uiState.value.signedOut)
+    }
+
+    @Test
+    fun signOut_whenTheLastBackupFails_cancelKeepsYouSignedIn() = runTest {
+        backups.nextBackup = BackupResult.Failed
+        val viewModel = newViewModel(FakeAuthRepository(AuthUser("u1", "aayush@bu.edu")))
+        startCollecting(viewModel)
+
+        viewModel.signOut()
+        advanceUntilIdle()
+        viewModel.dismissBackupFailed()
+
+        assertFalse(viewModel.uiState.value.showBackupFailedDialog)
+        assertFalse(viewModel.uiState.value.signedOut)
+    }
+
+    @Test
     fun cancel_keepsYouSignedIn() = runTest {
         val viewModel = newViewModel(FakeAuthRepository(AuthUser("u1", "aayush@bu.edu")))
         startCollecting(viewModel)

@@ -62,7 +62,7 @@ class BackupDocumentsTest {
 
     @Test
     fun runAndWeightAndProfile_roundTrip() {
-        val run = BackupRun(3_000L, 4_000L, 5_012.5, 1_800_000L, 320)
+        val run = BackupRun(3_000L, 4_000L, 5_012.5, 1_800_000L, 320, polyline = "_p~iF~ps|U_ulLnnqC")
         val weight = BackupWeight(5_000L, 81.4f)
         val profile = UserProfile(178f, 82f, 76f, FitnessGoal.BUILD_MUSCLE, TrainingPlace.HOME, Gender.FEMALE)
 

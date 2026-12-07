@@ -43,8 +43,8 @@ class RoomLocalBackupStore(
                     },
                 )
             },
-            runs = dao.runs().map {
-                BackupRun(it.startedAt, it.finishedAt, it.distanceM, it.durationMs, it.calories)
+            runs = dao.runsWithRoutes().map { (run, route) ->
+                BackupRun(run.startedAt, run.finishedAt, run.distanceM, run.durationMs, run.calories, route?.polyline)
             },
             weights = dao.weights().map { BackupWeight(it.loggedAt, it.weightKg) },
             profile = profileRepository.profile.first(),
@@ -74,7 +74,7 @@ class RoomLocalBackupStore(
             )
         }
         val runs = snapshot.runs.count {
-            dao.restoreRun(RunEntity(0, it.startedAt, it.finishedAt, it.distanceM, it.durationMs, it.calories))
+            dao.restoreRun(RunEntity(0, it.startedAt, it.finishedAt, it.distanceM, it.durationMs, it.calories), it.polyline)
         }
         val weights = snapshot.weights.count { dao.restoreWeight(WeightEntity(0, it.loggedAt, it.weightKg)) }
 
@@ -87,6 +87,11 @@ class RoomLocalBackupStore(
         if (restoredPlan) restorePlan(snapshot.plan)
 
         return BackupCounts(workouts, runs, weights, restoredProfile, restoredPlan)
+    }
+
+    override suspend fun clear() {
+        dao.deleteAllUserData()
+        profileRepository.clearProfile()
     }
 
     override fun changes(): Flow<Unit> = combine(

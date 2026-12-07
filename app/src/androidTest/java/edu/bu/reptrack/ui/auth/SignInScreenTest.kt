@@ -14,6 +14,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import edu.bu.reptrack.data.auth.AuthError
 import edu.bu.reptrack.data.auth.AuthResult
 import edu.bu.reptrack.fakes.FakeAuthRepository
+import edu.bu.reptrack.fakes.FakeBackupRepository
 import edu.bu.reptrack.fakes.FakeProfileRepository
 import edu.bu.reptrack.ui.theme.RepTrackTheme
 import java.util.concurrent.atomic.AtomicBoolean
@@ -37,7 +38,7 @@ class SignInScreenTest {
 
     private fun showSignIn() {
         composeRule.setContent {
-            val viewModel = remember { SignInViewModel(auth, profile, SavedStateHandle()) }
+            val viewModel = remember { SignInViewModel(auth, profile, FakeBackupRepository(), SavedStateHandle()) }
             RepTrackTheme {
                 SignInRoute(onFinished = { finished.set(true) }, viewModel = viewModel)
             }

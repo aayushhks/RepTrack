@@ -183,6 +183,15 @@ fun SignInScreen(
                 .testTag("field_password"),
         )
 
+        if (state.usesPhoneData) {
+            Text(
+                text = stringResource(R.string.sign_in_phone_data_note),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("phone_data_note"),
+            )
+        }
+
         state.authError?.let { error ->
             Text(
                 text = stringResource(error.messageRes()),

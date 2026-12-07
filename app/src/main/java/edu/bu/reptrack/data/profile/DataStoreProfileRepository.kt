@@ -108,6 +108,18 @@ class DataStoreProfileRepository(
         dataStore.edit { prefs -> prefs[Keys.SETUP_DONE] = true }
     }
 
+    override suspend fun clearProfile() {
+        dataStore.edit { prefs ->
+            prefs.remove(Keys.HEIGHT_CM)
+            prefs.remove(Keys.WEIGHT_KG)
+            prefs.remove(Keys.GOAL_WEIGHT_KG)
+            prefs.remove(Keys.GOAL)
+            prefs.remove(Keys.PLACE)
+            prefs.remove(Keys.GENDER)
+            prefs.remove(Keys.SETUP_DONE)
+        }
+    }
+
     override suspend fun skipSignIn() {
         dataStore.edit { prefs -> prefs[Keys.SKIPPED_SIGN_IN] = true }
     }

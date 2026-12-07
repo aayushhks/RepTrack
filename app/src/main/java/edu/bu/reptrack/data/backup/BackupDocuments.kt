@@ -108,6 +108,7 @@ internal object BackupDocuments {
         "distanceM" to r.distanceM,
         "durationMs" to r.durationMs,
         "calories" to r.calories,
+        "polyline" to r.polyline,
     )
 
     fun weight(w: BackupWeight): Map<String, Any?> = mapOf("loggedAt" to w.loggedAt, "weightKg" to w.weightKg.toDouble())
@@ -147,6 +148,7 @@ internal object BackupDocuments {
             distanceM = d.double("distanceM") ?: return null,
             durationMs = d.long("durationMs") ?: return null,
             calories = d.long("calories")?.toInt() ?: return null,
+            polyline = d["polyline"] as? String,
         )
     }
 

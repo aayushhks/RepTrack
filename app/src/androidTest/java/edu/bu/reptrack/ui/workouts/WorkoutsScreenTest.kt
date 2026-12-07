@@ -73,12 +73,16 @@ class WorkoutsScreenTest {
     }
 
     @Test
-    fun emptyWorkout_startsTheFreeWorkout() {
-        show(stateFor(null))
+    fun routines_overFive_areFolded_andShowAllOpensThem() {
+        val many = (1..7).map { WorkoutTemplate("r$it", "Routine $it", listOf("Squat")) }
+        show(stateFor(null).copy(routines = many))
 
-        composeRule.onNodeWithTag("start_free").performScrollTo().performClick()
+        composeRule.onNodeWithTag("open_r5").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("open_r6").assertDoesNotExist()
 
-        assertEquals("free", startedRoutine)
+        composeRule.onNodeWithTag("routines_toggle").performScrollTo().performClick()
+
+        composeRule.onNodeWithTag("open_r7").performScrollTo().assertIsDisplayed()
     }
 
     @Test

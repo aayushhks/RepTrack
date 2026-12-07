@@ -50,6 +50,7 @@ class RunViewModelTest {
         val viewModel = RunViewModel(recorder, runs, service, profiles, units = flowOf(units), watch = watch) { clock }
         // uiState only updates while someone collects it, like the screen does.
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+        viewModel.onScreenShown()
         return viewModel
     }
 
@@ -177,6 +178,48 @@ class RunViewModelTest {
         assertEquals(runs.saved.single().id, id)
         // 21 fixes 10 m apart, so 21 points on the map.
         assertEquals(21, runs.savedRoutes.getValue(id!!).size)
+    }
+
+    @Test
+    fun leavingTheScreen_keepsTheRunGoing_andForgetsTheDialog() = runTest {
+        val viewModel = newViewModel()
+        viewModel.start()
+        runMeters(50)
+        viewModel.requestLeave()
+
+        viewModel.onScreenHidden()
+
+        assertTrue(viewModel.uiState.value.isRunning)
+        assertFalse(viewModel.uiState.value.showLeaveDialog)
+        assertNull(viewModel.uiState.value.outcome)
+    }
+
+    @Test
+    fun finishedFromTheWatch_whileTheScreenIsClosed_savesTheRun_withoutAnOutcomeToReplayLater() = runTest {
+        val viewModel = newViewModel()
+        viewModel.start()
+        runMeters(200)
+        viewModel.onScreenHidden()
+
+        viewModel.finish()
+
+        assertEquals(1, runs.saved.size)
+        assertNull(recorder.active.value)
+        assertNull(viewModel.uiState.value.outcome)
+        assertNull(viewModel.uiState.value.savedRunId)
+    }
+
+    @Test
+    fun handlingTheOutcome_clearsIt() = runTest {
+        val viewModel = newViewModel()
+        viewModel.start()
+        runMeters(200)
+        viewModel.finish()
+        assertEquals(RunOutcome.SAVED, viewModel.uiState.value.outcome)
+
+        viewModel.onOutcomeHandled()
+
+        assertNull(viewModel.uiState.value.outcome)
     }
 
     @Test

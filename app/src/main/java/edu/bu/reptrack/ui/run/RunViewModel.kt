@@ -76,6 +76,9 @@ data class RunUiState(
  * ViewModel, so the screen can be closed and reopened while a run goes on. This ViewModel adds
  * the clock, the calories and the screen's own flags, and saves the run when it is finished.
  * A paired watch shows the run too, and its Finish button saves it like the one here.
+ *
+ * The app keeps one of these for as long as the activity lives, not only while the run screen is
+ * open, so the watch and the "run in progress" bar keep following a run after the screen is left.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RunViewModel(
@@ -101,6 +104,9 @@ class RunViewModel(
     )
 
     private val local = MutableStateFlow(LocalState())
+
+    /** True while the run screen is on screen, so a run saved from the watch only opens its page then. */
+    private var screenOpen = false
 
     /** Ticks once a second while a run is going, so the timer moves even when standing still. */
     private val clock = recorder.active.flatMapLatest { run ->
@@ -128,6 +134,11 @@ class RunViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = RunUiState(),
     )
+
+    /** True while a run is going. Changes only when a run starts or ends, not every second like [uiState]. */
+    val isRunning: StateFlow<Boolean> = recorder.active
+        .map { it != null }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), recorder.active.value != null)
 
     private val distanceUnit: StateFlow<DistanceUnit> = units.map { it.distance }
         .stateIn(viewModelScope, SharingStarted.Eagerly, DistanceUnit.KM)
@@ -186,11 +197,28 @@ class RunViewModel(
                 return@launch
             }
             recorder.stop()
-            local.update { it.copy(isSaving = false, outcome = RunOutcome.SAVED, savedRunId = id) }
+            local.update {
+                it.copy(isSaving = false, outcome = if (screenOpen) RunOutcome.SAVED else null, savedRunId = if (screenOpen) id else null)
+            }
         }
     }
 
-    /** Back or close. With no run going there is nothing to lose, so it leaves straight away. */
+    fun onScreenShown() {
+        screenOpen = true
+    }
+
+    /** The run screen left the screen. A run keeps going; anything the screen was waiting on is forgotten. */
+    fun onScreenHidden() {
+        screenOpen = false
+        local.update { it.copy(showLeaveDialog = false, outcome = null, savedRunId = null) }
+    }
+
+    /** The screen acted on [RunUiState.outcome], so it must not act on it again the next time it opens. */
+    fun onOutcomeHandled() {
+        local.update { it.copy(outcome = null, savedRunId = null) }
+    }
+
+    /** Discard was tapped. It asks first while a run goes on; with no run there is nothing to lose. */
     fun requestLeave() {
         if (recorder.active.value == null) {
             local.update { it.copy(outcome = RunOutcome.DISCARDED) }

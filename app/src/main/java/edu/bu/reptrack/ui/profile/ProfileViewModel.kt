@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** One finished workout of this week, for the list on the Profile tab. */
 data class WeekWorkout(val id: Long, val name: String, val finishedAt: Long)
@@ -44,6 +45,8 @@ data class ProfileUiState(
     /** The units picked in settings. */
     val units: UnitPrefs = UnitPrefs(),
     val showSignOutDialog: Boolean = false,
+    /** True when the last backup before signing out did not work, so the user is asked to confirm. */
+    val showBackupFailedDialog: Boolean = false,
     /** True once sign-out finished, so the screen can go to sign in. */
     val signedOut: Boolean = false,
     /** When this account was last backed up from this phone, or null. */
@@ -79,6 +82,7 @@ class ProfileViewModel(
 
     private data class LocalState(
         val showSignOutDialog: Boolean = false,
+        val showBackupFailedDialog: Boolean = false,
         val signedOut: Boolean = false,
         val backupBusy: Boolean = false,
         val backupMessage: BackupMessage? = null,
@@ -120,6 +124,7 @@ class ProfileViewModel(
             themeMode = themeMode,
             units = units,
             showSignOutDialog = local.showSignOutDialog,
+            showBackupFailedDialog = local.showBackupFailedDialog,
             signedOut = local.signedOut,
             lastBackupAt = lastBackupAt,
             backupOtherAccount = otherAccount,
@@ -151,13 +156,36 @@ class ProfileViewModel(
         local.update { it.copy(showSignOutDialog = false) }
     }
 
-    /** Signs out of Firebase. Workouts and stats stay on the phone. */
+    /**
+     * Tries a last backup, so the newest changes are in the cloud, then signs out. It waits at most a few
+     * seconds. When the backup did not work the user is asked first, because the changes made since the
+     * last backup would be lost if a different account signs in on this phone.
+     */
     fun signOut() {
         local.update { it.copy(showSignOutDialog = false) }
         viewModelScope.launch {
-            authRepository.signOut()
-            local.update { it.copy(signedOut = true) }
+            val result = withTimeoutOrNull(SIGN_OUT_BACKUP_MS) { backupRepository.backUp() }
+            if (result == null || result == BackupResult.Failed) {
+                local.update { it.copy(showBackupFailedDialog = true) }
+            } else {
+                finishSignOut()
+            }
         }
+    }
+
+    /** Signs out without waiting for a backup. Workouts and stats stay on the phone until a different account signs in. */
+    fun signOutAnyway() {
+        local.update { it.copy(showBackupFailedDialog = false) }
+        viewModelScope.launch { finishSignOut() }
+    }
+
+    fun dismissBackupFailed() {
+        local.update { it.copy(showBackupFailedDialog = false) }
+    }
+
+    private suspend fun finishSignOut() {
+        authRepository.signOut()
+        local.update { it.copy(signedOut = true) }
     }
 
     /** Uploads everything on the phone to the account. Ignored while another backup or restore runs. */
@@ -200,6 +228,8 @@ class ProfileViewModel(
     }
 
     companion object {
+        private const val SIGN_OUT_BACKUP_MS = 5_000L
+
         val Factory = viewModelFactory {
             initializer {
                 val container = (this[APPLICATION_KEY] as RepTrackApplication).container
