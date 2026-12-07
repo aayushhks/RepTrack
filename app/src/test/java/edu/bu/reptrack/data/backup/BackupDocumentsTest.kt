@@ -92,6 +92,26 @@ class BackupDocumentsTest {
     }
 
     @Test
+    fun aProfile_keepsItsWeeklyGoals() {
+        val profile = UserProfile(
+            178f, 82f, 76f, FitnessGoal.STAY_FIT, TrainingPlace.GYM, Gender.MALE,
+            weeklyMinutesGoal = 200, weeklyDistanceGoalM = 12_000.0,
+        )
+
+        assertEquals(profile, BackupDocuments.toProfile(BackupDocuments.profile(profile)))
+    }
+
+    @Test
+    fun aProfileFromAnOlderBackup_withoutWeeklyGoals_usesTheDefaults() {
+        val doc = BackupDocuments.profile(UserProfile(178f, 82f, 76f, FitnessGoal.STAY_FIT, TrainingPlace.GYM)) -
+            "weeklyMinutesGoal" - "weeklyDistanceGoalM"
+
+        val back = BackupDocuments.toProfile(doc)!!
+        assertNull(back.weeklyMinutesGoal)
+        assertNull(back.weeklyDistanceGoalM)
+    }
+
+    @Test
     fun aProfileFromAnOlderBackup_withoutGender_stillRestores() {
         val doc = BackupDocuments.profile(UserProfile(178f, 82f, 76f, FitnessGoal.BUILD_MUSCLE, TrainingPlace.GYM)) - "gender"
 

@@ -52,6 +52,14 @@
     <string name="error_height_range_ftin">Enter a height between %1$s and %2$s</string>
     <string name="error_inches_range">Inches go from 0 to 11</string>
     <string name="error_weight_range">Enter a weight between %1$s and %2$s %3$s</string>
+    <string name="setup_weekly_label">Weekly activity goals</string>
+    <string name="setup_weekly_note">Optional. Leave them empty to use %1$s minutes, the WHO\'s weekly minimum for adults, and %2$s, about that long as a brisk walk.</string>
+    <string name="setup_weekly_minutes">Minutes a week</string>
+    <string name="setup_weekly_distance">Distance a week</string>
+    <string name="unit_min">min</string>
+    <string name="error_weekly_minutes_range">Enter %1$s to %2$s minutes, or leave it empty</string>
+    <string name="error_weekly_distance_range">Enter %1$s to %2$s %3$s, or leave it empty</string>
+    <string name="profile_value_min">%1$d min</string>
 
     <!-- Starter plans. plan_summary example: "Full body, 3 days a week" -->
     <string name="plan_summary">%1$s, %2$d days a week</string>

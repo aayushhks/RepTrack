@@ -16,6 +16,7 @@ import edu.bu.reptrack.testing.FakeWeightRepository
 import edu.bu.reptrack.testing.FakeWorkoutRepository
 import edu.bu.reptrack.testing.MainDispatcherRule
 import edu.bu.reptrack.domain.workout.DayMark
+import edu.bu.reptrack.domain.workout.WeekRings
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -452,6 +453,28 @@ class WorkoutsViewModelTest {
         assertEquals(state.trainingDays.size, state.rings.workoutsGoal)
         assertEquals(75, state.rings.activeMinutes)
         assertEquals(4_000.0, state.rings.distanceM, 0.01)
+    }
+
+    @Test
+    fun theRings_useTheWeeklyGoalsFromTheProfile() = runTest {
+        repository.saveProfile(muscleAtGym.copy(weeklyMinutesGoal = 300, weeklyDistanceGoalM = 20_000.0))
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+
+        val rings = viewModel.uiState.value.rings
+        assertEquals(300, rings.minutesGoal)
+        assertEquals(20_000.0, rings.distanceGoalM, 0.01)
+    }
+
+    @Test
+    fun theRings_withNoGoalsSet_useTheDefaults() = runTest {
+        repository.saveProfile(muscleAtGym)
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+
+        val rings = viewModel.uiState.value.rings
+        assertEquals(WeekRings.MINUTES_GOAL, rings.minutesGoal)
+        assertEquals(WeekRings.DISTANCE_GOAL_M, rings.distanceGoalM, 0.01)
     }
 
     @Test

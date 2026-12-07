@@ -67,6 +67,18 @@ object Units {
         return String.format(Locale.US, "%.2f", value)
     }
 
+    fun metersToDisplay(meters: Double, unit: DistanceUnit): Double =
+        if (unit == DistanceUnit.MI) meters / METERS_PER_MILE else meters / 1000.0
+
+    fun displayToMeters(value: Double, unit: DistanceUnit): Double =
+        if (unit == DistanceUnit.MI) value * METERS_PER_MILE else value * 1000.0
+
+    /** One decimal at most, for a distance the user types: 6.2 in miles, or 10 in km. */
+    fun goalDistanceNumber(meters: Double, unit: DistanceUnit): String = formatKg(metersToDisplay(meters, unit).toFloat())
+
+    /** "6.2 mi" or "10 km". */
+    fun goalDistanceText(meters: Double, unit: DistanceUnit): String = "${goalDistanceNumber(meters, unit)} ${unit.label}"
+
     /** Seconds per kilometer to seconds per mile, for a pace in miles. */
     fun paceSecondsPerUnit(secondsPerKm: Long, unit: DistanceUnit): Long =
         if (unit == DistanceUnit.MI) (secondsPerKm * METERS_PER_MILE / 1000.0).roundToInt().toLong() else secondsPerKm
@@ -80,6 +92,13 @@ object Units {
     /** The weight range for a set or a planned weight (0 to 500 kg), in the unit shown, rounded outward. */
     fun liftWeightRange(unit: WeightUnit): ClosedFloatingPointRange<Float> =
         if (unit == WeightUnit.LB) 0f..1103f else 0f..500f
+
+    /** A weekly distance goal: 1 to 500 km, or 1 to 300 miles. */
+    fun weeklyDistanceRange(unit: DistanceUnit): ClosedFloatingPointRange<Float> =
+        if (unit == DistanceUnit.MI) 1f..300f else 1f..500f
+
+    /** A weekly active-minutes goal: from 10 minutes to about 33 hours. */
+    val WEEKLY_MINUTES_RANGE: ClosedFloatingPointRange<Float> = 10f..2000f
 
     /** Height range in whole inches for the feet-and-inches input: about 100 to 250 cm. */
     val HEIGHT_INCHES_RANGE: IntRange = 39..98

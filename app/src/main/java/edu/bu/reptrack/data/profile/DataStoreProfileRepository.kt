@@ -4,9 +4,11 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import edu.bu.reptrack.domain.profile.FitnessGoal
@@ -36,6 +38,8 @@ class DataStoreProfileRepository(
         val GOAL = stringPreferencesKey("goal")
         val PLACE = stringPreferencesKey("place")
         val GENDER = stringPreferencesKey("gender")
+        val WEEKLY_MINUTES = intPreferencesKey("weekly_minutes")
+        val WEEKLY_DISTANCE_M = doublePreferencesKey("weekly_distance_m")
         val SETUP_DONE = booleanPreferencesKey("setup_done")
         val SKIPPED_SIGN_IN = booleanPreferencesKey("skipped_sign_in")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -83,6 +87,8 @@ class DataStoreProfileRepository(
             goal = enumOrDefault(prefs[Keys.GOAL], FitnessGoal.STAY_FIT),
             place = enumOrDefault(prefs[Keys.PLACE], TrainingPlace.GYM),
             gender = Gender.entries.firstOrNull { it.name == prefs[Keys.GENDER] },
+            weeklyMinutesGoal = prefs[Keys.WEEKLY_MINUTES],
+            weeklyDistanceGoalM = prefs[Keys.WEEKLY_DISTANCE_M],
         )
     }
 
@@ -94,6 +100,9 @@ class DataStoreProfileRepository(
             prefs[Keys.GOAL] = profile.goal.name
             prefs[Keys.PLACE] = profile.place.name
             profile.gender?.let { prefs[Keys.GENDER] = it.name } ?: prefs.remove(Keys.GENDER)
+            // Empty goals are not saved, so the defaults apply.
+            profile.weeklyMinutesGoal?.let { prefs[Keys.WEEKLY_MINUTES] = it } ?: prefs.remove(Keys.WEEKLY_MINUTES)
+            profile.weeklyDistanceGoalM?.let { prefs[Keys.WEEKLY_DISTANCE_M] = it } ?: prefs.remove(Keys.WEEKLY_DISTANCE_M)
             prefs[Keys.SETUP_DONE] = true
         }
     }
@@ -114,7 +123,7 @@ class DataStoreProfileRepository(
         dataStore.edit { prefs ->
             listOf(
                 Keys.HEIGHT_CM, Keys.WEIGHT_KG, Keys.GOAL_WEIGHT_KG, Keys.GOAL, Keys.PLACE, Keys.GENDER,
-                Keys.SETUP_DONE, Keys.SKIPPED_SIGN_IN,
+                Keys.WEEKLY_MINUTES, Keys.WEEKLY_DISTANCE_M, Keys.SETUP_DONE, Keys.SKIPPED_SIGN_IN,
             ).forEach { prefs.remove(it) }
         }
     }

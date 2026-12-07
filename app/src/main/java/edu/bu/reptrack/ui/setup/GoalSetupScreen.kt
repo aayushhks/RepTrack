@@ -53,8 +53,12 @@ import edu.bu.reptrack.domain.profile.StarterPlan
 import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.units.HeightUnit
 import edu.bu.reptrack.domain.units.UnitPrefs
+import edu.bu.reptrack.domain.units.Units
+import edu.bu.reptrack.domain.workout.WeekRings
 import edu.bu.reptrack.ui.units.bodyWeightErrorText
 import edu.bu.reptrack.ui.units.heightErrorText
+import edu.bu.reptrack.ui.units.weeklyDistanceErrorText
+import edu.bu.reptrack.ui.units.weeklyMinutesErrorText
 import edu.bu.reptrack.ui.components.labelRes
 import edu.bu.reptrack.ui.theme.RepTrackTheme
 import edu.bu.reptrack.ui.components.UnitsPicker
@@ -88,6 +92,8 @@ fun GoalSetupRoute(
         onSkip = viewModel::skip,
         modifier = modifier,
         onUnitsChange = viewModel::onUnitsChange,
+        onWeeklyMinutesChange = viewModel::onWeeklyMinutesChange,
+        onWeeklyDistanceChange = viewModel::onWeeklyDistanceChange,
     )
 }
 
@@ -109,6 +115,8 @@ fun GoalSetupScreen(
     modifier: Modifier = Modifier,
     /** The units picker: pounds or kg, feet or cm, miles or km. */
     onUnitsChange: (UnitPrefs) -> Unit = {},
+    onWeeklyMinutesChange: (String) -> Unit = {},
+    onWeeklyDistanceChange: (String) -> Unit = {},
 ) {
     val focusManager = LocalFocusManager.current
 
@@ -259,6 +267,48 @@ fun GoalSetupScreen(
             }
         }
 
+        // Optional. Left empty, the rings on the Workouts tab use the defaults.
+        SectionLabel(R.string.setup_weekly_label)
+        Text(
+            text = stringResource(
+                R.string.setup_weekly_note,
+                WeekRings.MINUTES_GOAL.toString(),
+                Units.goalDistanceText(WeekRings.DISTANCE_GOAL_M, state.units.distance),
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("weekly_goals_note"),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            NumberField(
+                value = state.weeklyMinutes,
+                onValueChange = onWeeklyMinutesChange,
+                label = R.string.setup_weekly_minutes,
+                unit = stringResource(R.string.unit_min),
+                error = state.weeklyMinutesError,
+                rangeError = weeklyMinutesErrorText(),
+                tag = "field_weekly_minutes",
+                imeAction = ImeAction.Next,
+                onImeAction = { focusManager.moveFocus(FocusDirection.Right) },
+                modifier = Modifier.weight(1f),
+                keyboardType = KeyboardType.Number,
+                placeholder = WeekRings.MINUTES_GOAL.toString(),
+            )
+            NumberField(
+                value = state.weeklyDistance,
+                onValueChange = onWeeklyDistanceChange,
+                label = R.string.setup_weekly_distance,
+                unit = state.units.distance.label,
+                error = state.weeklyDistanceError,
+                rangeError = weeklyDistanceErrorText(state.units.distance),
+                tag = "field_weekly_distance",
+                imeAction = ImeAction.Done,
+                onImeAction = { focusManager.clearFocus() },
+                modifier = Modifier.weight(1f),
+                placeholder = Units.goalDistanceNumber(WeekRings.DISTANCE_GOAL_M, state.units.distance),
+            )
+        }
+
         PlanCard(plan = state.plan)
 
         Text(
@@ -297,6 +347,9 @@ private fun NumberField(
     imeAction: ImeAction,
     onImeAction: () -> Unit,
     modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Decimal,
+    /** Shown while the box is empty, like the default a weekly goal falls back to. */
+    placeholder: String? = null,
 ) {
     val errorText = when (error) {
         FieldError.NOT_A_NUMBER -> stringResource(R.string.error_not_number)
@@ -308,6 +361,11 @@ private fun NumberField(
         onValueChange = onValueChange,
         label = { Text(stringResource(label)) },
         suffix = { Text(unit) },
+        placeholder = if (placeholder != null) {
+            { Text(placeholder) }
+        } else {
+            null
+        },
         isError = errorText != null,
         supportingText = if (errorText != null) {
             { Text(errorText) }
@@ -315,7 +373,7 @@ private fun NumberField(
             null
         },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = imeAction),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
         keyboardActions = KeyboardActions(onAny = { onImeAction() }),
         modifier = modifier
             .fillMaxWidth()

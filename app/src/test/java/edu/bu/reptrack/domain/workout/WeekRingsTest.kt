@@ -69,4 +69,30 @@ class WeekRingsTest {
         assertEquals(0f, rings.minutesFraction)
         assertEquals(WeekRings.MINUTES_GOAL, rings.minutesGoal)
     }
+
+    @Test
+    fun theUsersOwnGoals_setHowFullTheRingsAre() {
+        val rings = WeekRings.thisWeek(
+            history = listOf(workout(at("2026-11-16"), 60)),
+            runs = listOf(run(at("2026-11-17"), 40, 5_000.0)),
+            trainingDays = 3,
+            nowMillis = now,
+            zone = zone,
+            minutesGoal = 300,
+            distanceGoalM = 20_000.0,
+        )
+
+        assertEquals(300, rings.minutesGoal)
+        assertEquals(20_000.0, rings.distanceGoalM, 0.01)
+        assertEquals(100f / 300f, rings.minutesFraction, 0.001f)
+        assertEquals(0.25f, rings.distanceFraction, 0.001f)
+    }
+
+    @Test
+    fun theDefaults_areTheWhoMinimum_andThatTimeAsABriskWalk() {
+        assertEquals(150, WeekRings.MINUTES_GOAL)
+        // 150 minutes at 2.5 mph is 6.25 miles, about 10 km.
+        val briskWalkMeters = 150.0 / 60.0 * 2.5 * 1_609.344
+        assertEquals(briskWalkMeters, WeekRings.DISTANCE_GOAL_M, 100.0)
+    }
 }

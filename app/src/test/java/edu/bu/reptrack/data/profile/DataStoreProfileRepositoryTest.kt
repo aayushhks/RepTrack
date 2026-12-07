@@ -55,6 +55,31 @@ class DataStoreProfileRepositoryTest {
     }
 
     @Test
+    fun weeklyGoals_areSaved_andEmptyingThemGoesBackToTheDefaults() = runTest {
+        val repository = DataStoreProfileRepository(newDataStore(backgroundScope))
+        val withGoals = profile.copy(weeklyMinutesGoal = 200, weeklyDistanceGoalM = 12_000.0)
+
+        repository.saveProfile(withGoals)
+        assertEquals(withGoals, repository.profile.first())
+
+        repository.saveProfile(profile)
+        val back = repository.profile.first()!!
+        assertNull(back.weeklyMinutesGoal)
+        assertNull(back.weeklyDistanceGoalM)
+    }
+
+    @Test
+    fun clearProfile_removesTheWeeklyGoalsToo() = runTest {
+        val repository = DataStoreProfileRepository(newDataStore(backgroundScope))
+        repository.saveProfile(profile.copy(weeklyMinutesGoal = 200, weeklyDistanceGoalM = 12_000.0))
+
+        repository.clearProfile()
+        repository.saveProfile(profile)
+
+        assertNull(repository.profile.first()!!.weeklyMinutesGoal)
+    }
+
+    @Test
     fun skipSetup_marksDone_withoutAProfile() = runTest {
         val repository = DataStoreProfileRepository(newDataStore(backgroundScope))
 

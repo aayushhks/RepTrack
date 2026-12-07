@@ -5,8 +5,8 @@ import java.time.ZoneId
 
 /**
  * The three rings for this week on the Workouts tab, each from 0 to its goal:
- * workouts done against the plan's training days, active minutes against 150 (the WHO's weekly
- * minimum of moderate activity for adults), and distance walked or run against 10 km.
+ * workouts done against the plan's training days, then active minutes and distance walked or run
+ * against the user's own weekly goals, or the defaults when they left them empty.
  * Pure Kotlin so it is easy to test.
  */
 data class WeekRings(
@@ -27,7 +27,13 @@ data class WeekRings(
         get() = workoutsFraction >= 1f && minutesFraction >= 1f && distanceFraction >= 1f
 
     companion object {
+        /** The WHO's and CDC's weekly minimum of moderate activity for adults. */
         const val MINUTES_GOAL = 150
+
+        /**
+         * Neither gives a distance, so this is those 150 minutes as a brisk walk at 2.5 mph, the
+         * pace the CDC counts as moderate: about 6.2 miles, rounded to 10 km.
+         */
         const val DISTANCE_GOAL_M = 10_000.0
 
         /**
@@ -43,6 +49,8 @@ data class WeekRings(
             trainingDays: Int,
             nowMillis: Long,
             zone: ZoneId,
+            minutesGoal: Int = MINUTES_GOAL,
+            distanceGoalM: Double = DISTANCE_GOAL_M,
         ): WeekRings {
             val weekStart = startOfWeekMillis(nowMillis, zone)
             // Workout start and end of each finished workout this week.
@@ -57,7 +65,9 @@ data class WeekRings(
                 workouts = workouts.size,
                 workoutsGoal = trainingDays.coerceAtLeast(1),
                 activeMinutes = ((workoutMs + runMs) / 60_000L).toInt(),
+                minutesGoal = minutesGoal.coerceAtLeast(1),
                 distanceM = weekRuns.sumOf { it.distanceM.coerceAtLeast(0.0) },
+                distanceGoalM = distanceGoalM.coerceAtLeast(1.0),
             )
         }
 

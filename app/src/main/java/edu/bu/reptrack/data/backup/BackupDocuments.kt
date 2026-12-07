@@ -121,6 +121,8 @@ internal object BackupDocuments {
         "goal" to p.goal.name,
         "place" to p.place.name,
         "gender" to p.gender?.name,
+        "weeklyMinutesGoal" to p.weeklyMinutesGoal,
+        "weeklyDistanceGoalM" to p.weeklyDistanceGoalM,
     )
 
     fun toWorkout(d: Map<String, Any?>): BackupWorkout? {
@@ -170,6 +172,9 @@ internal object BackupDocuments {
             place = enumOrNull<TrainingPlace>(d["place"]) ?: return null,
             // Older backups have no gender.
             gender = enumOrNull<Gender>(d["gender"]),
+            // Older backups have no weekly goals: the defaults apply.
+            weeklyMinutesGoal = d.long("weeklyMinutesGoal")?.toInt(),
+            weeklyDistanceGoalM = d.double("weeklyDistanceGoalM"),
         )
     }
 

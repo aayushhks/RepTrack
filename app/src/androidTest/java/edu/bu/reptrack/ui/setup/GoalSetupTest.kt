@@ -117,4 +117,53 @@ class GoalSetupTest {
         }
         assertEquals(edu.bu.reptrack.domain.units.HeightUnit.FT_IN, repository.savedUnits.height)
     }
+
+    private fun fillValidForm() {
+        composeRule.onNodeWithTag("field_height").performScrollTo().performTextInput("178")
+        composeRule.onNodeWithTag("field_weight").performScrollTo().performTextInput("82")
+        composeRule.onNodeWithTag("field_goal_weight").performScrollTo().performTextInput("76")
+        composeRule.onNodeWithTag("gender_female").performScrollTo().performClick()
+    }
+
+    @Test
+    fun weeklyGoals_areOptional_andSaySoWithTheDefaults() {
+        showSetup()
+        fillValidForm()
+
+        composeRule.onNodeWithTag("weekly_goals_note").performScrollTo()
+            .assertTextContains("150 minutes", substring = true)
+            .assertTextContains("10 km", substring = true)
+        composeRule.onNodeWithText("Start my plan").performScrollTo().assertIsEnabled().performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) { finished.get() }
+        assertNull(repository.savedProfile?.weeklyMinutesGoal)
+        assertNull(repository.savedProfile?.weeklyDistanceGoalM)
+    }
+
+    @Test
+    fun typedWeeklyGoals_areSaved() {
+        showSetup()
+        fillValidForm()
+
+        composeRule.onNodeWithTag("field_weekly_minutes").performScrollTo().performTextInput("200")
+        composeRule.onNodeWithTag("field_weekly_distance").performScrollTo().performTextInput("12")
+        composeRule.onNodeWithText("Start my plan").performScrollTo().performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) { finished.get() }
+        assertEquals(200, repository.savedProfile?.weeklyMinutesGoal)
+        assertEquals(12_000.0, repository.savedProfile?.weeklyDistanceGoalM ?: 0.0, 0.01)
+    }
+
+    @Test
+    fun aWeeklyGoalOutOfRange_showsError_andBlocksSave() {
+        showSetup()
+        fillValidForm()
+
+        composeRule.onNodeWithTag("field_weekly_minutes").performScrollTo().performTextInput("5")
+
+        composeRule.onNodeWithText("Enter 10 to 2000 minutes, or leave it empty", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Start my plan").performScrollTo().assertIsNotEnabled()
+    }
 }

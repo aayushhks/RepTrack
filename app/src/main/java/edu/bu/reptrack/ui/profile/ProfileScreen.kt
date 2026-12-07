@@ -59,10 +59,12 @@ import edu.bu.reptrack.data.auth.AuthUser
 import edu.bu.reptrack.domain.profile.FitnessGoal
 import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.profile.UserProfile
+import edu.bu.reptrack.ui.units.goalDistanceText
 import edu.bu.reptrack.ui.units.heightText
 import edu.bu.reptrack.ui.units.weightText
 import edu.bu.reptrack.domain.settings.ThemeMode
 import edu.bu.reptrack.domain.units.UnitPrefs
+import edu.bu.reptrack.domain.workout.WeekRings
 import edu.bu.reptrack.ui.components.Overline
 import edu.bu.reptrack.ui.components.UnitsPicker
 import edu.bu.reptrack.ui.components.readableWidth
@@ -467,6 +469,12 @@ private fun StatsCard(profile: UserProfile?, onEditStats: () -> Unit) {
         StatRow(R.string.profile_goal, stringResource(profile.goal.labelRes()))
         StatRow(R.string.workouts_place_label, stringResource(profile.place.labelRes()))
         profile.gender?.let { StatRow(R.string.setup_gender_label, stringResource(it.labelRes())) }
+        // The weekly goals the rings use: the user's own, or the defaults when they left them empty.
+        StatRow(
+            R.string.setup_weekly_minutes,
+            stringResource(R.string.profile_value_min, profile.weeklyMinutesGoal ?: WeekRings.MINUTES_GOAL),
+        )
+        StatRow(R.string.setup_weekly_distance, goalDistanceText(profile.weeklyDistanceGoalM ?: WeekRings.DISTANCE_GOAL_M))
         FilledTonalButton(
             onClick = onEditStats,
             modifier = Modifier

@@ -180,7 +180,16 @@ class WorkoutsViewModel(
                 zone,
                 plannedDays = if (hasPlan) snapshot.trainingDays else emptySet(),
             ),
-            rings = WeekRings.thisWeek(history, runList, snapshot.trainingDays.size, now(), zone),
+            // The weekly goals the user set at setup, or the defaults when they left them empty.
+            rings = WeekRings.thisWeek(
+                history,
+                runList,
+                snapshot.trainingDays.size,
+                now(),
+                zone,
+                minutesGoal = profile?.weeklyMinutesGoal ?: WeekRings.MINUTES_GOAL,
+                distanceGoalM = profile?.weeklyDistanceGoalM ?: WeekRings.DISTANCE_GOAL_M,
+            ),
             streakDays = WeekActivity.streakDays(workoutTimes + runTimes, now(), zone),
             workoutsThisWeek = workoutTimes.count { it >= startOfWeekMillis(now(), zone) },
             goalProgress = goalProgress,
