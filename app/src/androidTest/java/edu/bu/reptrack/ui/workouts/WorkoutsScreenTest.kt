@@ -21,9 +21,11 @@ import edu.bu.reptrack.domain.workout.StarterRoutines
 import edu.bu.reptrack.domain.workout.SuggestedRoutines
 import edu.bu.reptrack.domain.workout.UnfinishedWorkout
 import edu.bu.reptrack.domain.workout.WeekActivity
+import edu.bu.reptrack.domain.workout.WeekRings
 import edu.bu.reptrack.domain.workout.WorkoutSession
 import edu.bu.reptrack.domain.workout.WorkoutTemplate
 import edu.bu.reptrack.ui.theme.RepTrackTheme
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
@@ -192,6 +194,43 @@ class WorkoutsScreenTest {
         composeRule.onNodeWithTag("streak").assertContentDescriptionEquals("2 days in a row")
         composeRule.onNodeWithTag("week_strip").assertContentDescriptionEquals("This week: 1 workout and 1 walk or run")
         composeRule.onNode(hasContentDescription("33 percent of the way to your goal weight")).assertIsDisplayed()
+    }
+
+    @Test
+    fun weekRings_showEachGoal_andReadAsOneSentence() {
+        // The card shows with the week, as it always does once the tab has loaded.
+        val week = WeekActivity.thisWeek(emptyList(), emptyList(), System.currentTimeMillis(), ZoneOffset.UTC)
+        show(
+            stateFor(UserProfile(178f, 82f, 76f, FitnessGoal.BUILD_MUSCLE, TrainingPlace.GYM))
+                .copy(week = week, rings = WeekRings(workouts = 2, workoutsGoal = 4, activeMinutes = 95, distanceM = 4_200.0)),
+        )
+
+        composeRule.onNodeWithTag("week_rings")
+            .assertContentDescriptionEquals("This week: 2 of 4 workouts, 95 of 150 active minutes, 4.2 of 10.0 km walked or run")
+        composeRule.onNodeWithTag("ring_workouts").assertContentDescriptionEquals("Workouts: 2 of 4")
+        composeRule.onNodeWithTag("ring_minutes").assertContentDescriptionEquals("Active minutes: 95 of 150")
+        composeRule.onNodeWithTag("ring_distance").assertContentDescriptionEquals("km walked or run: 4.2 of 10.0")
+    }
+
+    @Test
+    fun aPlannedDayThatWentByEmpty_showsACross_andIsReadOut() {
+        val now = LocalDate.parse("2026-11-18").atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val day = 24 * 60 * 60_000L
+        val week = WeekActivity.thisWeek(
+            workoutTimes = listOf(now - 2 * day),
+            runTimes = emptyList(),
+            nowMillis = now,
+            zone = ZoneOffset.UTC,
+            plannedDays = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
+        )
+        show(stateFor(UserProfile(178f, 82f, 76f, FitnessGoal.BUILD_MUSCLE, TrainingPlace.GYM)).copy(week = week))
+
+        composeRule.onNodeWithTag("day_monday_done", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("day_tuesday_missed", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("day_wednesday_due", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("day_friday_planned", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("week_strip")
+            .assertContentDescriptionEquals("This week: 1 workout and 0 walks or runs, 1 planned day missed")
     }
 
     @Test

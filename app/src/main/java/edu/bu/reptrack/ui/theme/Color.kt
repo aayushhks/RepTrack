@@ -43,3 +43,7 @@ val Coral = Color(0xFFFF8A80)
 val CoralNight = Color(0xFF4A1512)
 val Brick = Color(0xFFB3261E)
 val BrickMist = Color(0xFFF9DEDC)
+
+// Distance: the third weekly ring, a hue apart from lime and orange.
+val Sky = Color(0xFF5AC8FA) // on dark
+val SkyDeep = Color(0xFF0369A1) // the same blue, dark enough to read on white

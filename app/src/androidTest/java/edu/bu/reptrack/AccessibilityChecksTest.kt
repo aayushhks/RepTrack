@@ -43,6 +43,7 @@ import edu.bu.reptrack.domain.workout.PlanDayStatus
 import edu.bu.reptrack.domain.workout.SessionSummary
 import edu.bu.reptrack.domain.workout.StarterRoutines
 import edu.bu.reptrack.domain.workout.WeekActivity
+import edu.bu.reptrack.domain.workout.WeekRings
 import edu.bu.reptrack.domain.workout.WeekPlan
 import edu.bu.reptrack.domain.workout.UnfinishedWorkout
 import edu.bu.reptrack.domain.workout.WorkoutSession
@@ -167,7 +168,9 @@ class AccessibilityChecksTest {
             place = TrainingPlace.GYM,
             plan = plan,
             routines = StarterRoutines.forPlan(plan.type),
-            week = WeekActivity.thisWeek(listOf(now - day), listOf(now), now, ZoneOffset.UTC),
+            // Every day planned, so the strip has done, missed and upcoming days to check.
+            week = WeekActivity.thisWeek(listOf(now - day), listOf(now), now, ZoneOffset.UTC, plannedDays = DayOfWeek.entries.toSet()),
+            rings = WeekRings(workouts = 1, workoutsGoal = 4, activeMinutes = 75, distanceM = 3_000.0),
             streakDays = 2,
             workoutsThisWeek = 1,
             goalProgress = 0.33f,

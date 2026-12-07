@@ -93,6 +93,24 @@
     <string name="workouts_this_week">This week</string>
     <string name="workouts_week_progress">%1$d of %2$d workouts done this week</string>
     <string name="workouts_week_summary">This week: %1$s and %2$s</string>
+    <string name="week_label">This week</string>
+    <string name="week_all_closed">All rings closed this week</string>
+    <string name="week_ring_workouts">Workouts</string>
+    <string name="week_ring_minutes">Active minutes</string>
+    <!-- Example: "km walked or run" -->
+    <string name="week_ring_distance">%1$s walked or run</string>
+    <!-- Example: "2 of 4" -->
+    <string name="week_of">%1$s of %2$s</string>
+    <string name="week_unit_km">km</string>
+    <string name="week_unit_mi">mi</string>
+    <!-- Read by TalkBack for the three rings. Example: "This week: 2 of 4 workouts, 95 of 150 active minutes, 4.2 of 10.0 km walked or run" -->
+    <string name="week_rings_summary">This week: %1$d of %2$d workouts, %3$d of %4$d active minutes, %5$s of %6$s %7$s walked or run</string>
+    <!-- Example: "This week: 1 workout and 1 walk or run, 2 planned days missed" -->
+    <string name="week_summary_with_missed">%1$s, %2$s</string>
+    <plurals name="week_missed">
+        <item quantity="one">%d planned day missed</item>
+        <item quantity="other">%d planned days missed</item>
+    </plurals>
     <string name="workouts_streak_label">day streak</string>
     <string name="workouts_goal_ring">%1$d percent of the way to your goal weight</string>
     <string name="workouts_weight_from_to">%1$s → %2$s</string>

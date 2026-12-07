@@ -34,6 +34,7 @@ import edu.bu.reptrack.domain.workout.SuggestedRoutines
 import edu.bu.reptrack.domain.workout.UnfinishedWorkout
 import edu.bu.reptrack.domain.workout.WeekActivity
 import edu.bu.reptrack.domain.workout.WeekPlan
+import edu.bu.reptrack.domain.workout.WeekRings
 import edu.bu.reptrack.domain.workout.WorkoutTemplate
 import edu.bu.reptrack.domain.workout.startOfWeekMillis
 import java.time.DayOfWeek
@@ -58,8 +59,10 @@ data class WorkoutsUiState(
     val routines: List<WorkoutTemplate> = StarterRoutines.forPlan(plan.type),
     /** The plan's routine to do next, shown big at the top. */
     val nextRoutine: WorkoutTemplate? = routines.firstOrNull(),
-    /** Monday to Sunday, with what was done on each day. */
+    /** Monday to Sunday, with what was done on each day and which were planned. */
     val week: List<DayActivity> = emptyList(),
+    /** This week's workouts, active minutes and distance, each against its goal. */
+    val rings: WeekRings = WeekRings(workouts = 0, workoutsGoal = 3, activeMinutes = 0, distanceM = 0.0),
     /** Days in a row with a workout or a run. */
     val streakDays: Int = 0,
     val workoutsThisWeek: Int = 0,
@@ -169,7 +172,15 @@ class WorkoutsViewModel(
             plan = snapshot.plan,
             routines = if (hasPlan) snapshot.routines else emptyList(),
             nextRoutine = if (hasPlan) snapshot.next else null,
-            week = WeekActivity.thisWeek(workoutTimes, runTimes, now(), zone),
+            // Planned days only count with a plan: without one, no day can be missed.
+            week = WeekActivity.thisWeek(
+                workoutTimes,
+                runTimes,
+                now(),
+                zone,
+                plannedDays = if (hasPlan) snapshot.trainingDays else emptySet(),
+            ),
+            rings = WeekRings.thisWeek(history, runList, snapshot.trainingDays.size, now(), zone),
             streakDays = WeekActivity.streakDays(workoutTimes + runTimes, now(), zone),
             workoutsThisWeek = workoutTimes.count { it >= startOfWeekMillis(now(), zone) },
             goalProgress = goalProgress,

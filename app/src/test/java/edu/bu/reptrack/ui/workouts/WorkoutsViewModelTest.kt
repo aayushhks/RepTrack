@@ -15,6 +15,7 @@ import edu.bu.reptrack.testing.FakeRunRepository
 import edu.bu.reptrack.testing.FakeWeightRepository
 import edu.bu.reptrack.testing.FakeWorkoutRepository
 import edu.bu.reptrack.testing.MainDispatcherRule
+import edu.bu.reptrack.domain.workout.DayMark
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -426,5 +427,50 @@ class WorkoutsViewModelTest {
         assertNull(viewModel.uiState.value.unfinished)
         assertEquals(lastSetAt, workouts.allSessions.single().finishedAt)
         assertEquals(1, viewModel.uiState.value.workoutsThisWeek)
+    }
+
+    // ---- This week's rings and planned days ----
+
+    @Test
+    fun theRings_followThisWeeksWorkoutsAndRuns_againstThePlan() = runTest {
+        repository.saveProfile(muscleAtGym)
+        clock = at("2026-11-16")
+        val id = workouts.startSession("upper", "Upper body")
+        workouts.addSet(id, "Bench press", 60f, 8)
+        clock += 45 * 60_000L
+        workouts.finishSession(id)
+        clock = at("2026-11-18")
+        runs.saveRun(
+            edu.bu.reptrack.domain.run.RunSummary(startedAt = clock - 30 * 60_000L, finishedAt = clock, distanceM = 4_000.0, durationMs = 30 * 60_000L, calories = 250),
+            emptyList(),
+        )
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+
+        val state = viewModel.uiState.value
+        assertEquals(1, state.rings.workouts)
+        assertEquals(state.trainingDays.size, state.rings.workoutsGoal)
+        assertEquals(75, state.rings.activeMinutes)
+        assertEquals(4_000.0, state.rings.distanceM, 0.01)
+    }
+
+    @Test
+    fun aPlannedDayThatWentByEmpty_isMarkedMissed() = runTest {
+        repository.saveProfile(muscleAtGym)
+        plan.setTrainingDays(setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY))
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+
+        val marks = viewModel.uiState.value.week.map { it.mark }
+        assertEquals(DayMark.MISSED, marks[0])
+        assertEquals(DayMark.DUE, marks[2])
+    }
+
+    @Test
+    fun withoutAPlan_noDayIsMissed() = runTest {
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+
+        assertTrue(viewModel.uiState.value.week.none { it.mark == DayMark.MISSED })
     }
 }

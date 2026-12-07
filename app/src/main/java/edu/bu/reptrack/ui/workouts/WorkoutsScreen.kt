@@ -68,8 +68,6 @@ import edu.bu.reptrack.domain.profile.WeightGoalGap
 import edu.bu.reptrack.domain.profile.weightGoalGap
 import edu.bu.reptrack.ui.units.weightNumber
 import edu.bu.reptrack.ui.units.weightText
-import edu.bu.reptrack.domain.workout.DayActivity
-import edu.bu.reptrack.domain.workout.DayKind
 import edu.bu.reptrack.domain.workout.PlanDay
 import edu.bu.reptrack.domain.workout.PlanDayStatus
 import edu.bu.reptrack.domain.workout.StarterRoutines
@@ -218,13 +216,13 @@ fun WorkoutsScreen(
 
         val profile = state.profile
         if (profile != null) {
-            GoalCard(profile = profile, goalProgress = state.goalProgress, week = state.week)
+            GoalCard(profile = profile, goalProgress = state.goalProgress)
         } else {
             SetUpPlanCard(onSetUpPlan = onSetUpPlan)
-            if (state.week.isNotEmpty()) {
-                VoltCard { WeekStrip(week = state.week) }
-            }
         }
+
+        // This week's rings and its days, done or missed.
+        if (state.week.isNotEmpty()) ThisWeekCard(rings = state.rings, week = state.week)
 
         // The user's own plan is the same at the gym and at home, so there is nothing to switch. Without a plan there is nothing to switch either.
         if (!state.isCustomPlan && profile != null) SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -424,7 +422,7 @@ private fun Header(streakDays: Int, today: LocalDate?) {
 
 /** The goal ring, the weight from now to the goal, and this week's days. */
 @Composable
-private fun GoalCard(profile: UserProfile, goalProgress: Float?, week: List<DayActivity>) {
+private fun GoalCard(profile: UserProfile, goalProgress: Float?) {
     VoltCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             val progress = goalProgress ?: 0f
@@ -454,7 +452,6 @@ private fun GoalCard(profile: UserProfile, goalProgress: Float?, week: List<DayA
                 )
             }
         }
-        if (week.isNotEmpty()) WeekStrip(week = week)
     }
 }
 
@@ -465,56 +462,6 @@ private fun weightGapText(profile: UserProfile): String =
         is WeightGoalGap.ToGain -> stringResource(R.string.workouts_weight_to_gain, weightText(gap.kg))
         WeightGoalGap.AtGoal -> stringResource(R.string.workouts_weight_at_goal)
     }
-
-/**
- * Monday to Sunday as dots: lime for a workout, orange for a walk or run, a ring for today.
- * The colors also differ in lightness, and TalkBack reads one summary sentence instead.
- */
-@Composable
-private fun WeekStrip(week: List<DayActivity>) {
-    val summary = stringResource(
-        R.string.workouts_week_summary,
-        pluralStringResource(R.plurals.workout_count, week.count { it.kind == DayKind.WORKOUT }, week.count { it.kind == DayKind.WORKOUT }),
-        pluralStringResource(R.plurals.run_count, week.count { it.kind == DayKind.RUN }, week.count { it.kind == DayKind.RUN }),
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("week_strip")
-            .clearAndSetSemantics { contentDescription = summary },
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        week.forEach { day ->
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = day.date.dayOfWeek.getDisplayName(DateTextStyle.NARROW, Locale.getDefault()),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (day.isToday) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                val fill = when (day.kind) {
-                    DayKind.WORKOUT -> MaterialTheme.colorScheme.primaryContainer
-                    DayKind.RUN -> MaterialTheme.colorScheme.tertiary
-                    DayKind.NONE -> MaterialTheme.colorScheme.surfaceContainerHigh
-                }
-                Surface(
-                    modifier = Modifier.size(28.dp),
-                    shape = CircleShape,
-                    color = fill,
-                    border = if (day.isToday && day.kind == DayKind.NONE) {
-                        BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-                    } else {
-                        null
-                    },
-                ) {}
-            }
-        }
-    }
-}
 
 /**
  * A workout that was started but never finished, for example because the app was closed from
