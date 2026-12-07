@@ -86,6 +86,7 @@ import edu.bu.reptrack.ui.session.WorkoutSessionUiState
 import edu.bu.reptrack.ui.setup.GoalSetupScreen
 import edu.bu.reptrack.ui.setup.GoalSetupUiState
 import edu.bu.reptrack.ui.theme.RepTrackTheme
+import edu.bu.reptrack.ui.workouts.RunInProgress
 import edu.bu.reptrack.ui.workouts.WorkoutsScreen
 import edu.bu.reptrack.ui.workouts.WorkoutsUiState
 import java.time.DayOfWeek
@@ -193,12 +194,13 @@ class AccessibilityChecksTest {
     }
 
     @Composable
-    private fun Workouts(state: WorkoutsUiState = workoutsState()) = WorkoutsScreen(
+    private fun Workouts(state: WorkoutsUiState = workoutsState(), runInProgress: RunInProgress? = null) = WorkoutsScreen(
         state = state,
         onPlaceSelected = {},
         onStartWorkout = {},
         onStartRun = {},
         onSetUpPlan = {},
+        runInProgress = runInProgress,
     )
 
     @Composable
@@ -241,6 +243,13 @@ class AccessibilityChecksTest {
 
     @Test
     fun workouts_withAnUnfinishedWorkout_largestFont() = check(fontScale = 2f) { Workouts(withUnfinished()) }
+
+    @Test
+    fun workouts_withARunStillRecording() = check { Workouts(runInProgress = RunInProgress(System.currentTimeMillis(), 1_240.0)) }
+
+    @Test
+    fun workouts_withARunStillRecording_largestFont() =
+        check(fontScale = 2f) { Workouts(runInProgress = RunInProgress(System.currentTimeMillis(), 1_240.0)) }
 
     // ---- Progress ----
 

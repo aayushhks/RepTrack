@@ -5,6 +5,8 @@ import edu.bu.reptrack.domain.profile.FitnessGoal
 import edu.bu.reptrack.domain.profile.PlanType
 import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.profile.UserProfile
+import edu.bu.reptrack.data.run.ActiveRun
+import edu.bu.reptrack.domain.run.RunProgress
 import edu.bu.reptrack.domain.run.RunSummary
 import edu.bu.reptrack.domain.workout.PlanDayStatus
 import edu.bu.reptrack.domain.workout.SuggestedRoutines
@@ -21,6 +23,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -495,5 +498,31 @@ class WorkoutsViewModelTest {
         startCollecting(viewModel)
 
         assertTrue(viewModel.uiState.value.week.none { it.mark == DayMark.MISSED })
+    }
+
+    // ---- A walk or run still recording ----
+
+    @Test
+    fun aRunStillRecording_isOffered_withItsDistanceRoundedTo10m() = runTest {
+        val startedAt = clock - 10 * 60_000L
+        val active = MutableStateFlow<ActiveRun?>(ActiveRun(startedAt, RunProgress(distanceM = 1_234.0)))
+        val viewModel = WorkoutsViewModel(
+            repository, SavedStateHandle(), workouts, runs, weights, plan, now = { clock }, zone = zone, activeRun = active,
+        )
+
+        // There from the first frame, so the card never shows Start for a moment.
+        assertEquals(RunInProgress(startedAt, 1_230.0), viewModel.runInProgress.value)
+
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.runInProgress.collect {} }
+        active.value = ActiveRun(startedAt, RunProgress(distanceM = 1_236.0))
+        assertEquals(1_240.0, viewModel.runInProgress.value!!.distanceM, 0.01)
+
+        active.value = null
+        assertNull(viewModel.runInProgress.value)
+    }
+
+    @Test
+    fun noRunRecording_meansNothingToGoBackTo() = runTest {
+        assertNull(newViewModel().runInProgress.value)
     }
 }

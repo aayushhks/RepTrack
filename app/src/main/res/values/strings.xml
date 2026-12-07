@@ -96,6 +96,10 @@
     <string name="workouts_run_title">Walk or run</string>
     <string name="workouts_run_message">Live distance, time, pace and calories with GPS. Your route is only backed up to your own account.</string>
     <string name="workouts_run_start">Start a walk or run</string>
+    <string name="workouts_run_active_title">Walk or run in progress</string>
+    <string name="workouts_run_active_message">%1$s %2$s so far, started %3$s</string>
+    <string name="workouts_run_open">Open</string>
+    <string name="workouts_run_open_description">Go back to your walk or run</string>
     <string name="workouts_greeting">Ready to train</string>
     <string name="workouts_up_next">Up next</string>
     <string name="workouts_this_week">This week</string>

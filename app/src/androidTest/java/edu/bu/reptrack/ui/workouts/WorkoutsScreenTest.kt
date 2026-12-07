@@ -53,7 +53,7 @@ class WorkoutsScreenTest {
     private var resumed: UnfinishedWorkout? = null
     private var savedUnfinished = false
 
-    private fun show(state: WorkoutsUiState) {
+    private fun show(state: WorkoutsUiState, runInProgress: RunInProgress? = null) {
         composeRule.setContent {
             RepTrackTheme {
                 WorkoutsScreen(
@@ -69,6 +69,7 @@ class WorkoutsScreenTest {
                     onCreatedRoutineOpened = { createdOpened = true },
                     onResumeWorkout = { resumed = it },
                     onSaveUnfinished = { savedUnfinished = true },
+                    runInProgress = runInProgress,
                 )
             }
         }
@@ -178,6 +179,23 @@ class WorkoutsScreenTest {
         composeRule.onNodeWithText("Walk or run").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("start_run").performScrollTo().performClick()
 
+        assertTrue(runStarted)
+    }
+
+    @Test
+    fun aRunStillRecording_saysSo_andOpensItInsteadOfStartingOne() {
+        show(
+            stateFor(UserProfile(178f, 82f, 76f, FitnessGoal.BUILD_MUSCLE, TrainingPlace.GYM)),
+            runInProgress = RunInProgress(startedAt = System.currentTimeMillis(), distanceM = 1_240.0),
+        )
+
+        composeRule.onNodeWithText("Walk or run in progress").assertIsDisplayed()
+        composeRule.onNodeWithText("1.24 km so far", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("open_run").assertIsDisplayed().assertTextEquals("Open")
+        // No second Start button for a run while one is on.
+        composeRule.onNodeWithTag("start_run").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("open_run").performClick()
         assertTrue(runStarted)
     }
 

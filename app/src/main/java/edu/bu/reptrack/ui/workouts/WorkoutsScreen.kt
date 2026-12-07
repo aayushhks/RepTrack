@@ -66,6 +66,8 @@ import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.profile.UserProfile
 import edu.bu.reptrack.domain.profile.WeightGoalGap
 import edu.bu.reptrack.domain.profile.weightGoalGap
+import edu.bu.reptrack.ui.units.distanceLabel
+import edu.bu.reptrack.ui.units.distanceNumber
 import edu.bu.reptrack.ui.units.weightNumber
 import edu.bu.reptrack.ui.units.weightText
 import edu.bu.reptrack.domain.workout.PlanDay
@@ -105,8 +107,10 @@ fun WorkoutsRoute(
     viewModel: WorkoutsViewModel = viewModel(factory = WorkoutsViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val runInProgress by viewModel.runInProgress.collectAsStateWithLifecycle()
     WorkoutsScreen(
         state = state,
+        runInProgress = runInProgress,
         onPlaceSelected = viewModel::onPlaceSelected,
         onStartWorkout = onStartWorkout,
         onStartRun = onStartRun,
@@ -149,6 +153,8 @@ fun WorkoutsScreen(
     onResumeWorkout: (UnfinishedWorkout) -> Unit = {},
     /** Saves the workout that was left unfinished to history, as it was. */
     onSaveUnfinished: () -> Unit = {},
+    /** The walk or run being recorded, if any. Its card goes back to it instead of starting one. */
+    runInProgress: RunInProgress? = null,
 ) {
     var showNewRoutine by rememberSaveable { mutableStateOf(false) }
     var showSuggested by rememberSaveable { mutableStateOf(false) }
@@ -205,7 +211,10 @@ fun WorkoutsScreen(
     ) {
         Header(streakDays = state.streakDays, today = state.week.firstOrNull { it.isToday }?.date)
 
-        // A workout left unfinished comes first: its sets are saved and waiting.
+        // A walk or run that is still recording comes first, so the user can go back to it.
+        if (runInProgress != null) RunRow(inProgress = runInProgress, onStart = onStartRun)
+
+        // A workout left unfinished comes next: its sets are saved and waiting.
         state.unfinished?.let { unfinished ->
             UnfinishedCard(
                 unfinished = unfinished,
@@ -320,8 +329,11 @@ fun WorkoutsScreen(
             }
         }
 
-        SectionLabel(R.string.workouts_cardio_label)
-        RunRow(onStart = onStartRun)
+        // While one is recording, its card is at the top instead.
+        if (runInProgress == null) {
+            SectionLabel(R.string.workouts_cardio_label)
+            RunRow(inProgress = null, onStart = onStartRun)
+        }
     }
 }
 
@@ -713,18 +725,47 @@ private fun WeekPlanCard(week: List<PlanDay>, onOpen: () -> Unit) {
     )
 }
 
-/** A GPS walk or run, in orange like all cardio. */
+/**
+ * A GPS walk or run, in orange like all cardio. While one is recording ([inProgress]), the card
+ * says so, with the distance so far, and its button opens that run instead of starting a new one.
+ */
 @Composable
-private fun RunRow(onStart: () -> Unit) {
+private fun RunRow(inProgress: RunInProgress?, onStart: () -> Unit) {
+    if (inProgress == null) {
+        ListRow(
+            icon = R.drawable.ic_run,
+            iconTint = MaterialTheme.colorScheme.tertiary,
+            iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
+            title = stringResource(R.string.workouts_run_title),
+            subtitle = stringResource(R.string.workouts_run_message),
+            startLabel = stringResource(R.string.workouts_run_start),
+            startTag = "start_run",
+            onStart = onStart,
+        )
+        return
+    }
+    // Just the time if it started today, the date too if it started before.
+    val started = DateUtils.formatSameDayTime(
+        inProgress.startedAt,
+        System.currentTimeMillis(),
+        DateFormat.MEDIUM,
+        DateFormat.SHORT,
+    ).toString()
     ListRow(
         icon = R.drawable.ic_run,
         iconTint = MaterialTheme.colorScheme.tertiary,
         iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
-        title = stringResource(R.string.workouts_run_title),
-        subtitle = stringResource(R.string.workouts_run_message),
-        startLabel = stringResource(R.string.workouts_run_start),
-        startTag = "start_run",
+        title = stringResource(R.string.workouts_run_active_title),
+        subtitle = stringResource(
+            R.string.workouts_run_active_message,
+            distanceNumber(inProgress.distanceM),
+            distanceLabel(),
+            started,
+        ),
+        startLabel = stringResource(R.string.workouts_run_open_description),
+        startTag = "open_run",
         onStart = onStart,
+        buttonText = stringResource(R.string.workouts_run_open),
     )
 }
 
@@ -745,6 +786,7 @@ private fun ListRow(
     onOpen: (() -> Unit)? = null,
     openTag: String? = null,
     openLabel: String = stringResource(R.string.workouts_open_routine),
+    buttonText: String = stringResource(R.string.workouts_start),
 ) {
     val open = if (onOpen == null) {
         Modifier
@@ -773,7 +815,7 @@ private fun ListRow(
                         .semantics { if (startLabel != null) contentDescription = startLabel }
                         .then(if (startTag != null) Modifier.testTag(startTag) else Modifier),
                 ) {
-                    Text(stringResource(R.string.workouts_start))
+                    Text(buttonText)
                 }
             } else {
                 Icon(
