@@ -13,6 +13,8 @@ import edu.bu.reptrack.data.plan.PlanRepository
 import edu.bu.reptrack.data.plan.addToOwnPlan
 import edu.bu.reptrack.data.profile.ProfileRepository
 import edu.bu.reptrack.data.run.ActiveRun
+import edu.bu.reptrack.ui.run.RunInProgress
+import edu.bu.reptrack.ui.run.inProgress
 import edu.bu.reptrack.data.run.RunRepository
 import edu.bu.reptrack.data.weight.WeightRepository
 import edu.bu.reptrack.data.workout.WorkoutRepository
@@ -41,20 +43,14 @@ import edu.bu.reptrack.domain.workout.startOfWeekMillis
 import java.time.DayOfWeek
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-
-/** A walk or run being recorded right now: when it started, and how far it has gone. */
-data class RunInProgress(val startedAt: Long, val distanceM: Double)
 
 /** Everything the Workouts tab needs to draw itself. */
 data class WorkoutsUiState(
@@ -114,15 +110,9 @@ class WorkoutsViewModel(
     /**
      * The walk or run being recorded, if any, so the tab offers to go back to it instead of
      * starting one. It keeps recording after the app is closed, so it is still there when the app
-     * opens again. Kept apart from [uiState] and rounded to 10 m, so GPS updates do not rebuild the tab.
+     * opens again. Kept apart from [uiState], so GPS updates do not rebuild the tab.
      */
-    val runInProgress: StateFlow<RunInProgress?> = activeRun
-        .map { it?.toInProgress() }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), activeRun.value?.toInProgress())
-
-    private fun ActiveRun.toInProgress() =
-        RunInProgress(startedAt, (progress.distanceM / ROUND_TO_M).roundToInt() * ROUND_TO_M)
+    val runInProgress: StateFlow<RunInProgress?> = activeRun.inProgress(viewModelScope)
 
     private val chosenPlace = savedState.getStateFlow<String?>(KEY_PLACE, null)
 
@@ -292,9 +282,6 @@ class WorkoutsViewModel(
         val DEFAULT_GOAL = FitnessGoal.STAY_FIT
 
         private const val KEY_PLACE = "place"
-
-        /** The distance on the in-progress card changes in steps of this many meters. */
-        private const val ROUND_TO_M = 10.0
 
         val Factory = viewModelFactory {
             initializer {

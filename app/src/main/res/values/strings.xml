@@ -430,9 +430,10 @@
 
     <!-- Walk or run -->
     <string name="run_title">Walk or run</string>
-    <string name="run_close">Leave run</string>
+    <string name="run_close">Back</string>
+    <string name="run_close_keeps_going">Back to the app. The run keeps recording.</string>
     <string name="run_ready">Tap Start when you are ready. Your route is saved on this phone only.</string>
-    <string name="run_tracking">Tracking. You can lock your phone.</string>
+    <string name="run_tracking">Tracking. You can lock your phone or use the rest of the app.</string>
     <string name="run_waiting_gps">Waiting for GPS…</string>
     <string name="run_location_failed">Location stopped. Check that location is on, then finish or discard this run.</string>
     <string name="run_approximate">Precise location is off, so distance may not count. Turn on precise location in Settings.</string>
@@ -452,10 +453,10 @@
     <string name="run_finish_hint">Move at least %1$d m to save this run.</string>
     <string name="run_discard">Discard</string>
     <string name="run_saving">Saving…</string>
-    <string name="run_leave_title">Stop this run?</string>
-    <string name="run_leave_message">It will not be saved. To keep it, finish it instead.</string>
-    <string name="run_leave_discard">Discard run</string>
-    <string name="run_leave_keep">Keep going</string>
+    <string name="run_discard_title">Discard this run?</string>
+    <string name="run_discard_message">It will not be saved. To keep it, tap Finish and save instead.</string>
+    <string name="run_discard_confirm">Discard run</string>
+    <string name="run_discard_keep">Keep going</string>
     <string name="run_notification_title">Run in progress</string>
     <string name="run_notification_text">%1$s %2$s so far</string>
     <string name="run_channel_name">Run tracking</string>

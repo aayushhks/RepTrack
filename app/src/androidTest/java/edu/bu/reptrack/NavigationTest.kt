@@ -14,6 +14,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import edu.bu.reptrack.ui.RepTrackNavHost
 import edu.bu.reptrack.ui.navigation.Routes
 import edu.bu.reptrack.ui.navigation.TopLevelDestination
+import edu.bu.reptrack.ui.run.RunInProgress
 import edu.bu.reptrack.ui.theme.RepTrackTheme
 import org.junit.Rule
 import org.junit.Test
@@ -131,8 +132,43 @@ class NavigationTest {
         composeRule.onNodeWithTag("screen_run").assertIsDisplayed()
         composeRule.onNodeWithText("Progress").assertDoesNotExist()
 
-        // No run was started, so Back leaves straight away without asking.
+        // Back only leaves the run screen. With no run, there is nothing to keep going.
         Espresso.pressBack()
         composeRule.onNodeWithTag("screen_workouts").assertIsDisplayed()
+    }
+
+    @Test
+    fun aRunInProgress_showsABarOnEveryTab_thatGoesBackToTheRun() {
+        composeRule.setContent {
+            RepTrackTheme {
+                RepTrackNavHost(
+                    startRoute = TopLevelDestination.START.route,
+                    runInProgress = RunInProgress(startedAt = System.currentTimeMillis(), distanceM = 1_240.0),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("run_in_progress_bar").assertIsDisplayed()
+        // The rest of the app can be used during the run.
+        composeRule.onNodeWithText("Progress").performClick()
+        composeRule.onNodeWithTag("screen_progress").assertIsDisplayed()
+        composeRule.onNodeWithTag("run_in_progress_bar").assertIsDisplayed().performClick()
+
+        composeRule.onNodeWithTag("screen_run").assertIsDisplayed()
+        // The run screen is full screen: no tabs and no bar on it.
+        composeRule.onNodeWithTag("run_in_progress_bar").assertDoesNotExist()
+
+        Espresso.pressBack()
+        composeRule.onNodeWithTag("screen_progress").assertIsDisplayed()
+    }
+
+    @Test
+    fun withNoRun_thereIsNoBar() {
+        composeRule.setContent {
+            RepTrackTheme { RepTrackNavHost(startRoute = TopLevelDestination.START.route) }
+        }
+
+        composeRule.onNodeWithTag("screen_workouts").assertIsDisplayed()
+        composeRule.onNodeWithTag("run_in_progress_bar").assertDoesNotExist()
     }
 }

@@ -43,12 +43,14 @@ import edu.bu.reptrack.data.workout.RoomWorkoutRepository
 import edu.bu.reptrack.data.workout.WorkoutRepository
 import edu.bu.reptrack.service.AndroidRunServiceController
 import edu.bu.reptrack.service.RunServiceController
+import edu.bu.reptrack.ui.run.RunSession
 import edu.bu.reptrack.ui.run.story.AndroidStoryImageMaker
 import edu.bu.reptrack.ui.run.story.StoryImageMaker
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -128,6 +130,19 @@ class AppContainer(context: Context) {
     /** Shows the workout going on now on a paired Wear OS watch. Does nothing without one. */
     val watchSync: WatchSync = DataLayerWatchSync(
         context = appContext,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
+
+    /**
+     * Saves the run going on now and shows it on the watch, whichever screen is open, so the
+     * user can use the rest of the app during a run. One for the whole app, like [runRecorder].
+     */
+    val runSession: RunSession = RunSession(
+        recorder = runRecorder,
+        runs = runRepository,
+        watch = watchSync,
+        weightKg = profileRepository.profile.map { it?.weightKg },
+        distanceUnit = profileRepository.units.map { it.distance },
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     )
 

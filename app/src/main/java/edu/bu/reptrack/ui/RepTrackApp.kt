@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -60,6 +61,8 @@ import edu.bu.reptrack.ui.session.SessionPickerRoute
 import edu.bu.reptrack.ui.session.WorkoutSessionRoute
 import edu.bu.reptrack.ui.setup.GoalSetupRoute
 import edu.bu.reptrack.ui.run.RunDetailRoute
+import edu.bu.reptrack.ui.run.RunInProgress
+import edu.bu.reptrack.ui.run.RunInProgressBar
 import edu.bu.reptrack.ui.run.RunRoute
 import edu.bu.reptrack.ui.run.story.RunStoryRoute
 import edu.bu.reptrack.ui.workouts.WorkoutsRoute
@@ -71,6 +74,7 @@ fun RepTrackApp(
     appViewModel: AppViewModel = viewModel(factory = AppViewModel.Factory),
 ) {
     val firstScreen by appViewModel.firstScreen.collectAsStateWithLifecycle()
+    val runInProgress by appViewModel.runInProgress.collectAsStateWithLifecycle()
 
     when (val first = firstScreen) {
         // Firebase and DataStore take a moment to answer. Show the plain window background meanwhile.
@@ -81,6 +85,7 @@ fun RepTrackApp(
             RepTrackNavHost(
                 startRoute = startRoute,
                 modifier = modifier,
+                runInProgress = runInProgress,
             )
         }
     }
@@ -127,6 +132,8 @@ private fun NavHostController.navigateToTab(destination: TopLevelDestination) {
 fun RepTrackNavHost(
     startRoute: String,
     modifier: Modifier = Modifier,
+    /** A walk or run still recording. A bar above the tabs goes back to it. */
+    runInProgress: RunInProgress? = null,
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -143,26 +150,36 @@ fun RepTrackNavHost(
     Scaffold(
         modifier = modifier,
         bottomBar = {
-            if (showTabs && !useRail) {
-                NavigationBar(modifier = Modifier.testTag("nav_bar")) {
-                    TopLevelDestination.entries.forEach { destination ->
-                        NavigationBarItem(
-                            selected = isSelected(destination),
-                            onClick = { navController.navigateToTab(destination) },
-                            icon = {
-                                // The label below already names the tab, so the icon is decorative.
-                                Icon(painterResource(destination.iconRes), contentDescription = null)
-                            },
-                            label = { Text(stringResource(destination.labelRes)) },
-                            // The selected tab gets the lime pill, like every main action in the app.
-                            colors = NavigationBarItemDefaults.colors(
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
-                        )
+            Column {
+                // While a run records, the rest of the app can be used, and this bar goes back to it.
+                if (showTabs && runInProgress != null) {
+                    RunInProgressBar(
+                        run = runInProgress,
+                        onOpen = { navController.navigate(Routes.RUN) { launchSingleTop = true } },
+                        aboveTabs = !useRail,
+                    )
+                }
+                if (showTabs && !useRail) {
+                    NavigationBar(modifier = Modifier.testTag("nav_bar")) {
+                        TopLevelDestination.entries.forEach { destination ->
+                            NavigationBarItem(
+                                selected = isSelected(destination),
+                                onClick = { navController.navigateToTab(destination) },
+                                icon = {
+                                    // The label below already names the tab, so the icon is decorative.
+                                    Icon(painterResource(destination.iconRes), contentDescription = null)
+                                },
+                                label = { Text(stringResource(destination.labelRes)) },
+                                // The selected tab gets the lime pill, like every main action in the app.
+                                colors = NavigationBarItemDefaults.colors(
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -341,8 +358,8 @@ fun RepTrackNavHost(
                     ) {
                         HowToRoute(onBack = { navController.popBackStack() })
                     }
-                    // A walk or run, full screen like a workout. The recording itself outlives this
-                    // screen, so leaving it by mistake asks first instead of losing the run.
+                    // A walk or run, full screen like a workout. The recording outlives this screen:
+                    // leaving it keeps the run going, and the bar above the tabs comes back to it.
                     composable(
                         route = Routes.RUN,
                         enterTransition = { slideInFromRight() },

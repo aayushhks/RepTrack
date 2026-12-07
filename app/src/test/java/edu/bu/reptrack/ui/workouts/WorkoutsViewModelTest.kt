@@ -6,6 +6,7 @@ import edu.bu.reptrack.domain.profile.PlanType
 import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.profile.UserProfile
 import edu.bu.reptrack.data.run.ActiveRun
+import edu.bu.reptrack.ui.run.RunInProgress
 import edu.bu.reptrack.domain.run.RunProgress
 import edu.bu.reptrack.domain.run.RunSummary
 import edu.bu.reptrack.domain.workout.PlanDayStatus

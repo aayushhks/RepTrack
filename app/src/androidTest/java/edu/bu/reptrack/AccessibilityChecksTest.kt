@@ -74,6 +74,8 @@ import edu.bu.reptrack.ui.progress.WeekTotals
 import edu.bu.reptrack.ui.progress.summarizeWeights
 import edu.bu.reptrack.ui.run.RunDetailScreen
 import edu.bu.reptrack.ui.run.RunDetailUiState
+import edu.bu.reptrack.ui.run.RunInProgress
+import edu.bu.reptrack.ui.run.RunInProgressBar
 import edu.bu.reptrack.ui.run.RunScreen
 import edu.bu.reptrack.ui.run.RunUiState
 import edu.bu.reptrack.ui.run.story.RunStoryScreen
@@ -86,7 +88,6 @@ import edu.bu.reptrack.ui.session.WorkoutSessionUiState
 import edu.bu.reptrack.ui.setup.GoalSetupScreen
 import edu.bu.reptrack.ui.setup.GoalSetupUiState
 import edu.bu.reptrack.ui.theme.RepTrackTheme
-import edu.bu.reptrack.ui.workouts.RunInProgress
 import edu.bu.reptrack.ui.workouts.WorkoutsScreen
 import edu.bu.reptrack.ui.workouts.WorkoutsUiState
 import java.time.DayOfWeek
@@ -343,6 +344,13 @@ class AccessibilityChecksTest {
             onOpenSettings = {},
         )
     }
+
+    @Test
+    fun runInProgressBar() = check { RunInProgressBar(run = RunInProgress(System.currentTimeMillis(), 1_240.0), onOpen = {}) }
+
+    @Test
+    fun runInProgressBar_largestFont() =
+        check(fontScale = 2f) { RunInProgressBar(run = RunInProgress(System.currentTimeMillis(), 1_240.0), onOpen = {}) }
 
     @Test
     fun run_permissionDenied() = check {

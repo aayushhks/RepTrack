@@ -66,6 +66,7 @@ import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.profile.UserProfile
 import edu.bu.reptrack.domain.profile.WeightGoalGap
 import edu.bu.reptrack.domain.profile.weightGoalGap
+import edu.bu.reptrack.ui.run.RunInProgress
 import edu.bu.reptrack.ui.units.distanceLabel
 import edu.bu.reptrack.ui.units.distanceNumber
 import edu.bu.reptrack.ui.units.weightNumber
@@ -211,10 +212,7 @@ fun WorkoutsScreen(
     ) {
         Header(streakDays = state.streakDays, today = state.week.firstOrNull { it.isToday }?.date)
 
-        // A walk or run that is still recording comes first, so the user can go back to it.
-        if (runInProgress != null) RunRow(inProgress = runInProgress, onStart = onStartRun)
-
-        // A workout left unfinished comes next: its sets are saved and waiting.
+        // A workout left unfinished comes first: its sets are saved and waiting.
         state.unfinished?.let { unfinished ->
             UnfinishedCard(
                 unfinished = unfinished,
@@ -329,11 +327,8 @@ fun WorkoutsScreen(
             }
         }
 
-        // While one is recording, its card is at the top instead.
-        if (runInProgress == null) {
-            SectionLabel(R.string.workouts_cardio_label)
-            RunRow(inProgress = null, onStart = onStartRun)
-        }
+        SectionLabel(R.string.workouts_cardio_label)
+        RunRow(inProgress = runInProgress, onStart = onStartRun)
     }
 }
 

@@ -9,23 +9,14 @@ import edu.bu.reptrack.RepTrackApplication
 import edu.bu.reptrack.data.profile.ProfileRepository
 import edu.bu.reptrack.data.run.ActiveRun
 import edu.bu.reptrack.data.run.RunRecorder
-import edu.bu.reptrack.data.run.RunRepository
-import edu.bu.reptrack.data.watch.NoWatch
-import edu.bu.reptrack.data.watch.WatchSync
 import edu.bu.reptrack.domain.run.RunMath
-import edu.bu.reptrack.domain.run.RunSummary
-import edu.bu.reptrack.domain.units.DistanceUnit
-import edu.bu.reptrack.domain.units.UnitPrefs
 import edu.bu.reptrack.service.RunServiceController
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -34,7 +25,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 /** How the run screen ended, so the screen knows where to go next. */
 enum class RunOutcome { SAVED, DISCARDED }
@@ -55,7 +45,8 @@ data class RunUiState(
     val approximateOnly: Boolean = false,
     /** False when no body weight is saved, so calories use a default weight. */
     val weightKnown: Boolean = true,
-    val showLeaveDialog: Boolean = false,
+    /** Discard was tapped: asks before the run is thrown away. */
+    val showDiscardDialog: Boolean = false,
     val isSaving: Boolean = false,
     /** Saving failed. The run is still being recorded, so Finish can be tried again. */
     val saveFailed: Boolean = false,
@@ -67,35 +58,30 @@ data class RunUiState(
     val canFinish: Boolean get() = isRunning && !isSaving && distanceM >= MIN_SAVE_DISTANCE_M
 
     companion object {
-        const val MIN_SAVE_DISTANCE_M = 10.0
+        const val MIN_SAVE_DISTANCE_M = RunSession.MIN_SAVE_DISTANCE_M
     }
 }
 
 /**
- * Runs the walk or run screen. The recording lives in [RunRecorder], which outlives this
- * ViewModel, so the screen can be closed and reopened while a run goes on. This ViewModel adds
- * the clock, the calories and the screen's own flags, and saves the run when it is finished.
- * A paired watch shows the run too, and its Finish button saves it like the one here.
+ * Runs the walk or run screen. The recording lives in [RunRecorder] and the saving in
+ * [RunSession], which both outlive this ViewModel, so the user can leave this screen, use the
+ * rest of the app and come back while a run goes on. This ViewModel adds the clock, the calories
+ * and the screen's own flags. When the run is saved, from here or from a paired watch, the
+ * screen opens it on its map.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RunViewModel(
     private val recorder: RunRecorder,
-    private val runs: RunRepository,
+    private val session: RunSession,
     private val service: RunServiceController,
     profiles: ProfileRepository,
-    /** The units the user picked, so the watch shows kilometers or miles like the phone. */
-    units: Flow<UnitPrefs> = flowOf(UnitPrefs()),
-    /** A paired watch, which shows the run and can finish it. */
-    private val watch: WatchSync = NoWatch,
     private val now: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
     private data class LocalState(
         val permissionDenied: Boolean = false,
         val approximateOnly: Boolean = false,
-        val showLeaveDialog: Boolean = false,
-        val isSaving: Boolean = false,
-        val saveFailed: Boolean = false,
+        val showDiscardDialog: Boolean = false,
         val outcome: RunOutcome? = null,
         val savedRunId: Long? = null,
     )
@@ -121,35 +107,21 @@ class RunViewModel(
         .map { it?.weightKg }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val uiState: StateFlow<RunUiState> = combine(recorder.active, clock, weightKg, local) { run, time, weight, state ->
-        buildState(run, time, weight, state)
+    private val saving = combine(session.isSaving, session.saveFailed) { isSaving, failed -> isSaving to failed }
+
+    val uiState: StateFlow<RunUiState> = combine(recorder.active, clock, weightKg, local, saving) { run, time, weight, state, save ->
+        buildState(run, time, weight, state, isSaving = save.first, saveFailed = save.second)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = RunUiState(),
     )
 
-    private val distanceUnit: StateFlow<DistanceUnit> = units.map { it.distance }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, DistanceUnit.KM)
-
     init {
-        // The watch follows the recording itself, not the screen, so it stays up to date with
-        // the phone's screen off. It counts the time on its own, so it is only sent something
-        // when a GPS fix changes the distance or calories, not every second.
-        combine(recorder.active, weightKg, distanceUnit) { run, weight, unit ->
-            run?.let { watchRunOf(it, now(), weight ?: DEFAULT_WEIGHT_KG, unit) }
-        }
-            .distinctUntilChanged()
-            .onEach { watch.showRun(it) }
+        // Finish on the phone or on the watch: either way, the screen opens the saved run.
+        session.saved
+            .onEach { id -> local.update { it.copy(outcome = RunOutcome.SAVED, savedRunId = id) } }
             .launchIn(viewModelScope)
-        watch.finishRun
-            .onEach { finish() }
-            .launchIn(viewModelScope)
-    }
-
-    override fun onCleared() {
-        // Leaving the run screen in any way clears it from the watch.
-        watch.showRun(null)
     }
 
     /** Called after the screen checked that location is allowed. */
@@ -166,50 +138,36 @@ class RunViewModel(
 
     /**
      * Saves the run and its route to history. Does nothing until the run has some distance.
-     * It reads the recording itself, not [uiState], which may be paused while the screen is off
-     * and Finish is tapped on the watch.
+     * If saving fails, the run keeps recording and the screen says so.
      */
     fun finish() {
-        val run = recorder.active.value ?: return
-        if (local.value.isSaving || run.progress.distanceM < RunUiState.MIN_SAVE_DISTANCE_M) return
-        val summary = run.toSummary(finishedAt = now(), weightKg = weightKg.value ?: DEFAULT_WEIGHT_KG)
-        local.update { it.copy(isSaving = true, saveFailed = false) }
-        viewModelScope.launch {
-            val id = try {
-                runs.saveRun(summary, run.progress.route)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                // The recording only stops once the run is safely saved, so nothing is lost
-                // and the user can tap Finish again.
-                local.update { it.copy(isSaving = false, saveFailed = true) }
-                return@launch
-            }
-            recorder.stop()
-            local.update { it.copy(isSaving = false, outcome = RunOutcome.SAVED, savedRunId = id) }
-        }
+        session.finish()
     }
 
-    /** Back or close. With no run going there is nothing to lose, so it leaves straight away. */
-    fun requestLeave() {
-        if (recorder.active.value == null) {
-            local.update { it.copy(outcome = RunOutcome.DISCARDED) }
-        } else {
-            local.update { it.copy(showLeaveDialog = true) }
-        }
+    /** Discard was tapped. Throwing a run away can not be undone, so it asks first. */
+    fun requestDiscard() {
+        if (recorder.active.value == null) return
+        local.update { it.copy(showDiscardDialog = true) }
     }
 
-    fun dismissLeave() {
-        local.update { it.copy(showLeaveDialog = false) }
+    fun dismissDiscard() {
+        local.update { it.copy(showDiscardDialog = false) }
     }
 
-    /** Stops the run without saving it. */
+    /** Stops the run without saving it, and closes the screen. */
     fun discard() {
-        recorder.stop()
-        local.update { it.copy(showLeaveDialog = false, outcome = RunOutcome.DISCARDED) }
+        session.discard()
+        local.update { it.copy(showDiscardDialog = false, outcome = RunOutcome.DISCARDED) }
     }
 
-    private fun buildState(run: ActiveRun?, time: Long, weight: Float?, state: LocalState): RunUiState {
+    private fun buildState(
+        run: ActiveRun?,
+        time: Long,
+        weight: Float?,
+        state: LocalState,
+        isSaving: Boolean,
+        saveFailed: Boolean,
+    ): RunUiState {
         val elapsed = if (run == null) 0L else (time - run.startedAt).coerceAtLeast(0L)
         val distance = run?.progress?.distanceM ?: 0.0
         return RunUiState(
@@ -223,22 +181,11 @@ class RunViewModel(
             permissionDenied = state.permissionDenied,
             approximateOnly = state.approximateOnly,
             weightKnown = weight != null,
-            showLeaveDialog = state.showLeaveDialog,
-            isSaving = state.isSaving,
-            saveFailed = state.saveFailed,
+            showDiscardDialog = state.showDiscardDialog,
+            isSaving = isSaving,
+            saveFailed = saveFailed,
             outcome = state.outcome,
             savedRunId = state.savedRunId,
-        )
-    }
-
-    private fun ActiveRun.toSummary(finishedAt: Long, weightKg: Float): RunSummary {
-        val duration = (finishedAt - startedAt).coerceAtLeast(0L)
-        return RunSummary(
-            startedAt = startedAt,
-            finishedAt = finishedAt,
-            distanceM = progress.distanceM,
-            durationMs = duration,
-            calories = RunMath.caloriesKcal(weightKg, progress.distanceM, duration),
         )
     }
 
@@ -246,18 +193,16 @@ class RunViewModel(
         private const val TICK_MS = 1_000L
 
         /** Used for calories when the user skipped entering their weight. */
-        const val DEFAULT_WEIGHT_KG = 70f
+        const val DEFAULT_WEIGHT_KG = RunSession.DEFAULT_WEIGHT_KG
 
         val Factory = viewModelFactory {
             initializer {
                 val container = (this[APPLICATION_KEY] as RepTrackApplication).container
                 RunViewModel(
                     recorder = container.runRecorder,
-                    runs = container.runRepository,
+                    session = container.runSession,
                     service = container.runServiceController,
                     profiles = container.profileRepository,
-                    units = container.profileRepository.units,
-                    watch = container.watchSync,
                 )
             }
         }

@@ -24,6 +24,7 @@ import edu.bu.reptrack.domain.workout.WeekActivity
 import edu.bu.reptrack.domain.workout.WeekRings
 import edu.bu.reptrack.domain.workout.WorkoutSession
 import edu.bu.reptrack.domain.workout.WorkoutTemplate
+import edu.bu.reptrack.ui.run.RunInProgress
 import edu.bu.reptrack.ui.theme.RepTrackTheme
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -189,9 +190,9 @@ class WorkoutsScreenTest {
             runInProgress = RunInProgress(startedAt = System.currentTimeMillis(), distanceM = 1_240.0),
         )
 
-        composeRule.onNodeWithText("Walk or run in progress").assertIsDisplayed()
-        composeRule.onNodeWithText("1.24 km so far", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("open_run").assertIsDisplayed().assertTextEquals("Open")
+        composeRule.onNodeWithText("Walk or run in progress").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1.24 km so far", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("open_run").performScrollTo().assertIsDisplayed().assertTextEquals("Open")
         // No second Start button for a run while one is on.
         composeRule.onNodeWithTag("start_run").assertDoesNotExist()
 

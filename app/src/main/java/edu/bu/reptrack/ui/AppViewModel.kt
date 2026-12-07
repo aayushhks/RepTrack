@@ -8,9 +8,13 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import edu.bu.reptrack.RepTrackApplication
 import edu.bu.reptrack.data.auth.AuthRepository
 import edu.bu.reptrack.data.profile.ProfileRepository
+import edu.bu.reptrack.data.run.ActiveRun
 import edu.bu.reptrack.domain.auth.FirstScreen
 import edu.bu.reptrack.domain.settings.ThemeMode
 import edu.bu.reptrack.domain.units.UnitPrefs
+import edu.bu.reptrack.ui.run.RunInProgress
+import edu.bu.reptrack.ui.run.inProgress
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -21,7 +25,12 @@ import kotlinx.coroutines.flow.stateIn
 class AppViewModel(
     authRepository: AuthRepository,
     profileRepository: ProfileRepository,
+    /** The run being recorded, if any. It outlives every screen. */
+    activeRun: StateFlow<ActiveRun?> = MutableStateFlow(null),
 ) : ViewModel() {
+
+    /** A walk or run still recording, so a bar above the tabs can go back to it from anywhere. */
+    val runInProgress: StateFlow<RunInProgress?> = activeRun.inProgress(viewModelScope)
 
     /** Dark until DataStore answers, so the default look shows without a flash. */
     val themeMode: StateFlow<ThemeMode> = profileRepository.themeMode
@@ -54,7 +63,11 @@ class AppViewModel(
         val Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as RepTrackApplication
-                AppViewModel(app.container.authRepository, app.container.profileRepository)
+                AppViewModel(
+                    app.container.authRepository,
+                    app.container.profileRepository,
+                    activeRun = app.container.runRecorder.active,
+                )
             }
         }
     }
