@@ -72,7 +72,6 @@ import edu.bu.reptrack.ui.units.distanceNumber
 import edu.bu.reptrack.ui.units.weightNumber
 import edu.bu.reptrack.ui.units.weightText
 import edu.bu.reptrack.domain.workout.PlanDay
-import edu.bu.reptrack.domain.workout.PlanDayStatus
 import edu.bu.reptrack.domain.workout.StarterRoutines
 import edu.bu.reptrack.domain.workout.SuggestedRoutine
 import edu.bu.reptrack.domain.workout.UnfinishedWorkout
@@ -712,18 +711,24 @@ private fun RoutineRow(routine: WorkoutTemplate, onStart: () -> Unit, onOpen: ()
 }
 
 /**
+ * The plan's training days only, "Mon Full body A  ·  Thu Full body B". A workout on a day off
+ * shows in the day strip, not here, so this row lists the same days the workouts ring counts.
+ */
+internal fun weekPlanSummary(week: List<PlanDay>, locale: Locale): String =
+    week
+        .filter { it.isTrainingDay }
+        .joinToString("  ·  ") { day ->
+            val name = day.date.dayOfWeek.getDisplayName(DateTextStyle.SHORT, locale)
+            day.routineName?.let { "$name $it" } ?: name
+        }
+
+/**
  * The week at a glance, "Mon Full body A · Thu Full body B", with a way into the week plan to
  * change the days and edit the routines.
  */
 @Composable
 private fun WeekPlanCard(week: List<PlanDay>, onOpen: () -> Unit) {
-    val locale = Locale.getDefault()
-    val summary = week
-        .filter { it.isTrainingDay || it.status == PlanDayStatus.DONE }
-        .joinToString("  ·  ") { day ->
-            val name = day.date.dayOfWeek.getDisplayName(DateTextStyle.SHORT, locale)
-            day.routineName?.let { "$name $it" } ?: name
-        }
+    val summary = weekPlanSummary(week, Locale.getDefault())
     ListRow(
         icon = R.drawable.ic_calendar,
         iconTint = MaterialTheme.colorScheme.primary,
