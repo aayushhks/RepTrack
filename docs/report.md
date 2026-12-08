@@ -229,15 +229,9 @@ Still to do before a Play Store release:
 - **CI:** `.github/workflows/android.yml` builds the app and runs the unit tests.
 - **Database schemas:** `app/schemas` keeps every Room schema version, which the migrations need.
 
-## 5. Limitations and future work
+## 5. Responsible AI usage
 
-- Sign in with Google is not done. Accounts are email and password only.
-- An account and its backup cannot be deleted from inside the app.
-- Backup only adds, so deleting a workout on the phone does not delete it from the backup, and a restore brings it back.
-- Map tiles need an internet connection. A run still records offline, but its map only draws online.
-- We keep about 200 exercises from wger, not the whole catalog, to keep the download small.
-- At the largest font, two places wrap badly (see 3.5).
-- The app is Android only.
-
-## 6. Responsible AI usage
-
+- Used AI to improve code readability through formatting, comments, and documentation.
+- Leveraged AI to brainstorm ideas, explore potential solutions, and evaluate different approaches.
+- Used AI assistance to debug code, identify errors, and troubleshoot implementation issues.
+- Used AI to identify potential edge cases that we might have overlooked.
