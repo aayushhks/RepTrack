@@ -16,6 +16,7 @@ import edu.bu.reptrack.domain.units.UnitPrefs
 import edu.bu.reptrack.domain.units.Units
 import edu.bu.reptrack.domain.units.WeightUnit
 import edu.bu.reptrack.domain.workout.RoutineEdits
+import edu.bu.reptrack.domain.workout.RoutineName
 import edu.bu.reptrack.domain.workout.CustomPlan
 import edu.bu.reptrack.domain.workout.TargetWeight
 import edu.bu.reptrack.domain.workout.findRoutine
@@ -62,6 +63,8 @@ data class RoutineUiState(
     val saveFailed: Boolean = false,
     /** Set while the dialog for an exercise's planned weight is open. */
     val editingWeight: WeightEditUi? = null,
+    /** This is one of the user's own routines, so it can be renamed. */
+    val isOwn: Boolean = false,
     /** This is one of the user's own routines and the plan has another, so it can be deleted. */
     val canDelete: Boolean = false,
     /** The routine was deleted, so the screen goes back. */
@@ -123,6 +126,7 @@ class RoutineViewModel(
             catalogEmpty = exercises.isEmpty(),
             saveFailed = mine.saveFailed,
             editingWeight = mine.editingWeight,
+            isOwn = custom.routines.any { it.id == routineId },
             canDelete = custom.routines.any { it.id == routineId } && custom.routines.size > 1,
             deleted = mine.deleted,
         )
@@ -152,6 +156,14 @@ class RoutineViewModel(
             planRepository.deleteRoutine(routineId, CustomPlan.scheduleAfterDelete(custom.schedule, routineId, remaining))
             local.update { it.copy(deleted = true) }
         }
+    }
+
+    /** Renames this routine in the user's own plan. Ignored for built-in routines, an empty name or the same name. */
+    fun rename(name: String) {
+        val clean = RoutineName.clean(name) ?: return
+        val state = uiState.value
+        if (!state.isOwn || clean == state.name) return
+        save { planRepository.renameRoutine(routineId, clean) }
     }
 
     /** Back to the built-in exercises. */

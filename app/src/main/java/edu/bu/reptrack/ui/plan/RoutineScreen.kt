@@ -101,6 +101,7 @@ fun RoutineRoute(
         state = state,
         onBack = onBack,
         onDelete = viewModel::delete,
+        onRename = viewModel::rename,
         onStart = { onStart(viewModel.routineId) },
         onAdd = { onAdd(viewModel.routineId) },
         onSwap = { index -> onSwap(viewModel.routineId, index) },
@@ -145,9 +146,24 @@ fun RoutineScreen(
     onReorder: (List<String>) -> Unit = {},
     /** The user confirmed deleting this routine. */
     onDelete: () -> Unit = {},
+    /** The user typed a new name for this routine. */
+    onRename: (String) -> Unit = {},
 ) {
-    // Saveable, so the confirm dialog is still open after the phone is rotated.
+    // Saveable, so the dialogs are still open after the phone is rotated.
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var renaming by rememberSaveable { mutableStateOf(false) }
+    if (renaming) {
+        RoutineNameDialog(
+            title = stringResource(R.string.plan_rename_title),
+            initial = state.name,
+            confirmLabel = stringResource(R.string.plan_save),
+            onConfirm = { name ->
+                renaming = false
+                onRename(name)
+            },
+            onDismiss = { renaming = false },
+        )
+    }
     if (confirmDelete) {
         DeleteRoutineDialog(
             name = state.name,
@@ -202,8 +218,13 @@ fun RoutineScreen(
                         Icon(painterResource(R.drawable.ic_share), contentDescription = stringResource(R.string.share_workout))
                     }
                 }
-                if (state.canDelete) {
-                    RoutineMenu(name = state.name, onDelete = { confirmDelete = true })
+                if (state.isOwn) {
+                    RoutineMenu(
+                        name = state.name,
+                        canDelete = state.canDelete,
+                        onRename = { renaming = true },
+                        onDelete = { confirmDelete = true },
+                    )
                 }
             }
         }
@@ -225,7 +246,7 @@ fun RoutineScreen(
 
 /** The ⋮ menu in the header of one of the user's own routines. */
 @Composable
-private fun RoutineMenu(name: String, onDelete: () -> Unit) {
+private fun RoutineMenu(name: String, canDelete: Boolean, onRename: () -> Unit, onDelete: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.testTag("routine_menu")) {
@@ -233,11 +254,20 @@ private fun RoutineMenu(name: String, onDelete: () -> Unit) {
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
+                text = { Text(stringResource(R.string.plan_rename)) },
+                onClick = {
+                    open = false
+                    onRename()
+                },
+                modifier = Modifier.testTag("routine_rename"),
+            )
+            DropdownMenuItem(
                 text = { Text(stringResource(R.string.plan_delete)) },
                 onClick = {
                     open = false
                     onDelete()
                 },
+                enabled = canDelete,
                 modifier = Modifier.testTag("routine_delete"),
             )
         }
