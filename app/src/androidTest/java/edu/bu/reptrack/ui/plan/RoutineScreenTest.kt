@@ -9,7 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTextReplacementimport androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import edu.bu.reptrack.domain.exercise.Exercise
@@ -39,7 +39,7 @@ class RoutineScreenTest {
     private var typedWeight: String? = null
     private var weightSaved = false
     private var deleted = false
-
+    private var renamedTo: String? = null
     private val bench = Exercise(73, "Bench Press", "", "Chest", listOf("Chest", "Triceps"), listOf("Barbell"), null)
 
     private fun state(isEdited: Boolean = false, exercises: List<RoutineExerciseUi> = listOf(
@@ -65,6 +65,7 @@ class RoutineScreenTest {
                     onWeightInput = { typedWeight = it },
                     onSaveWeight = { weightSaved = true },
                     onDelete = { deleted = true },
+                    onRename = { renamedTo = it },
                 )
             }
         }
@@ -85,8 +86,20 @@ class RoutineScreenTest {
     }
 
     @Test
+    fun ownWorkout_canBeRenamed() {
+        show(state().copy(isOwn = true, canDelete = true))
+
+        composeRule.onNodeWithTag("routine_menu").performClick()
+        composeRule.onNodeWithTag("routine_rename").performClick()
+        composeRule.onNodeWithTag("plan_name_input").performTextReplacement("Push day")
+        composeRule.onNodeWithTag("plan_name_save").performClick()
+
+        assertEquals("Push day", renamedTo)
+    }
+
+    @Test
     fun ownWorkout_canBeDeleted_afterConfirming() {
-        show(state().copy(canDelete = true))
+        show(state().copy(isOwn = true, canDelete = true))
 
         composeRule.onNodeWithTag("routine_menu").performClick()
         composeRule.onNodeWithTag("routine_delete").performClick()

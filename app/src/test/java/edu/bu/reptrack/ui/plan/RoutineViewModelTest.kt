@@ -71,6 +71,27 @@ class RoutineViewModelTest {
     }
 
     @Test
+    fun ownRoutine_canBeRenamed_evenWhenItIsTheLastOne() = runTest {
+        val ids = plan.startCustomPlan(listOf(NewRoutine("Push", listOf("Bench press"))), emptyMap())
+        val viewModel = open(ids[0])
+
+        viewModel.rename("  Push day ")
+
+        assertTrue(viewModel.uiState.value.isOwn)
+        assertEquals("Push day", viewModel.uiState.value.name)
+    }
+
+    @Test
+    fun builtInRoutine_cannotBeRenamed() = runTest {
+        val viewModel = open()
+
+        viewModel.rename("Mine")
+
+        assertFalse(viewModel.uiState.value.isOwn)
+        assertEquals("Upper body", viewModel.uiState.value.name)
+    }
+
+    @Test
     fun theLastOwnRoutine_cannotBeDeleted() = runTest {
         val ids = plan.startCustomPlan(listOf(NewRoutine("Push", listOf("Bench press"))), emptyMap())
         val viewModel = open(ids[0])
