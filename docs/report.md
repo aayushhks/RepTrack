@@ -25,16 +25,9 @@ RepTrack is written in Kotlin (2.2.0) and has two Gradle modules:
 
 The phone app has one activity and no XML layouts or Fragments. Every screen is Jetpack Compose. We split the code into three layers, and each layer only talks to the one below it:
 
-```
- Compose screens (ui/)          draw the UI state, send user events up
-        |
- ViewModels (ui/)               hold one StateFlow of UI state each
-        |
- Repositories (data/)           interfaces that hide where data comes from
-        |
- Room | DataStore | Ktor (wger, Free Exercise DB) | Firebase Auth | Firestore
- fused location provider | Wearable Data Layer
-```
+![RepTrack architecture: Compose screens and ViewModels in the UI layer, plain Kotlin models and rules in the domain layer, repositories and data sources in the data layer, and the platform and cloud services they use](architecture.png)
+
+*Figure 1. RepTrack architecture.*
 
 Business rules that do not need Android (plan rules, GPS filtering, run maths, weekly rings, unit conversion, form checks) live in `domain/` as plain Kotlin, so we can test them on the JVM without an emulator.
 
