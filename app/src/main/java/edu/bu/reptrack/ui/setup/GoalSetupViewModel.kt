@@ -18,9 +18,11 @@ import edu.bu.reptrack.domain.profile.StarterPlan
 import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.profile.UserProfile
 import edu.bu.reptrack.domain.profile.formatKg
+import edu.bu.reptrack.domain.units.DistanceUnit
 import edu.bu.reptrack.domain.units.HeightUnit
 import edu.bu.reptrack.domain.units.UnitPrefs
 import edu.bu.reptrack.domain.units.Units
+import edu.bu.reptrack.domain.units.WeightUnit
 import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,12 +48,18 @@ data class GoalSetupUiState(
     val place: TrainingPlace = TrainingPlace.GYM,
     /** Null until the user picks one: it has to be picked to save. */
     val gender: Gender? = null,
+    /** Active minutes a week. Empty means the default, 150. */
+    val weeklyMinutes: String = "",
+    /** Distance a week, in the user's distance unit. Empty means the default, about 10 km. */
+    val weeklyDistance: String = "",
     val units: UnitPrefs = UnitPrefs(),
     val heightError: FieldError? = null,
     val heightFeetError: FieldError? = null,
     val heightInchesError: FieldError? = null,
     val weightError: FieldError? = null,
     val goalWeightError: FieldError? = null,
+    val weeklyMinutesError: FieldError? = null,
+    val weeklyDistanceError: FieldError? = null,
     val plan: StarterPlan = StarterPlan.suggest(FitnessGoal.LOSE_WEIGHT, TrainingPlace.GYM),
     val canSave: Boolean = false,
     val isDone: Boolean = false,
@@ -64,7 +72,11 @@ data class GoalSetupUiState(
  * A new weight also goes into the weight log, so the chart on Progress starts at setup.
  *
  * The user types in the units picked in settings (kg or lb, cm or feet and inches); the profile
- * is always saved in kg and cm.
+ * is always saved in kg and cm. A new user picks their units here, at the top of the form, and
+ * they start as pounds, feet and miles.
+ *
+ * The weekly goals for active minutes and distance are optional. Left empty, the rings on the
+ * Workouts tab use the defaults: 150 minutes, the WHO's weekly minimum, and about 10 km.
  */
 class GoalSetupViewModel(
     private val repository: ProfileRepository,
@@ -74,7 +86,13 @@ class GoalSetupViewModel(
     private val units: Flow<UnitPrefs> = flowOf(UnitPrefs()),
 ) : ViewModel() {
 
-    private val unitPrefs: StateFlow<UnitPrefs> = units.stateIn(viewModelScope, SharingStarted.Eagerly, UnitPrefs())
+    private val savedUnits: StateFlow<UnitPrefs> = units.stateIn(viewModelScope, SharingStarted.Eagerly, UnitPrefs.US)
+
+    /** Units picked on this screen. They show at once, while they are being saved. */
+    private val chosenUnits = MutableStateFlow<UnitPrefs?>(null)
+
+    private val unitPrefs: StateFlow<UnitPrefs> = combine(savedUnits, chosenUnits) { saved, chosen -> chosen ?: saved }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, savedUnits.value)
 
     private val height = savedState.getStateFlow(KEY_HEIGHT, "")
     private val feet = savedState.getStateFlow(KEY_FEET, "")
@@ -84,6 +102,8 @@ class GoalSetupViewModel(
     private val goal = savedState.getStateFlow(KEY_GOAL, FitnessGoal.LOSE_WEIGHT.name)
     private val place = savedState.getStateFlow(KEY_PLACE, TrainingPlace.GYM.name)
     private val gender = savedState.getStateFlow<String?>(KEY_GENDER, null)
+    private val weeklyMinutes = savedState.getStateFlow(KEY_WEEKLY_MINUTES, "")
+    private val weeklyDistance = savedState.getStateFlow(KEY_WEEKLY_DISTANCE, "")
     private val done = MutableStateFlow(false)
 
     init {
@@ -103,6 +123,9 @@ class GoalSetupViewModel(
                 savedState[KEY_GOAL] = saved.goal.name
                 savedState[KEY_PLACE] = saved.place.name
                 savedState[KEY_GENDER] = saved.gender?.name
+                // Goals left empty before stay empty, so they keep following the defaults.
+                savedState[KEY_WEEKLY_MINUTES] = saved.weeklyMinutesGoal?.toString().orEmpty()
+                savedState[KEY_WEEKLY_DISTANCE] = saved.weeklyDistanceGoalM?.let { Units.goalDistanceNumber(it, prefs.distance) }.orEmpty()
             }
         }
     }
@@ -114,11 +137,13 @@ class GoalSetupViewModel(
         combine(height, feet, inches) { h, f, i -> Triple(h, f, i) },
         combine(weight, goalWeight) { w, g -> w to g },
         combine(goal, place, gender) { goalName, placeName, genderName -> Triple(goalName, placeName, genderName) },
+        combine(weeklyMinutes, weeklyDistance) { minutes, distance -> minutes to distance },
         unitPrefs,
-    ) { (h, f, i), (w, g), (goalName, placeName, genderName), prefs ->
+    ) { (h, f, i), (w, g), (goalName, placeName, genderName), (minutes, distance), prefs ->
         FormValues(
             h, f, i, w, g,
-            FitnessGoal.valueOf(goalName), TrainingPlace.valueOf(placeName), genderOf(genderName), prefs,
+            FitnessGoal.valueOf(goalName), TrainingPlace.valueOf(placeName), genderOf(genderName),
+            minutes, distance, prefs,
         )
     }
 
@@ -148,6 +173,60 @@ class GoalSetupViewModel(
 
     fun onGoalWeightChange(text: String) {
         savedState[KEY_GOAL_WEIGHT] = ProfileValidator.cleanNumber(text)
+    }
+
+    /** Whole minutes only. */
+    fun onWeeklyMinutesChange(text: String) {
+        savedState[KEY_WEEKLY_MINUTES] = text.filter { it.isDigit() }.take(4)
+    }
+
+    fun onWeeklyDistanceChange(text: String) {
+        savedState[KEY_WEEKLY_DISTANCE] = ProfileValidator.cleanNumber(text)
+    }
+
+    /**
+     * The units picker at the top. What is already typed is changed to the new units, so 80 kg
+     * becomes 176.4 lb instead of 80 lb. The choice is saved for the whole app.
+     */
+    fun onUnitsChange(new: UnitPrefs) {
+        val old = unitPrefs.value
+        if (new == old) return
+        if (new.weight != old.weight) {
+            savedState[KEY_WEIGHT] = convertWeight(weight.value, old.weight, new.weight)
+            savedState[KEY_GOAL_WEIGHT] = convertWeight(goalWeight.value, old.weight, new.weight)
+        }
+        if (new.height != old.height) convertHeight(to = new.height)
+        if (new.distance != old.distance) {
+            savedState[KEY_WEEKLY_DISTANCE] = convertDistance(weeklyDistance.value, old.distance, new.distance)
+        }
+        chosenUnits.value = new
+        viewModelScope.launch { repository.setUnits(new) }
+    }
+
+    /** [text] in [to] instead of [from]. Left as it is when it is not a number yet. */
+    private fun convertWeight(text: String, from: WeightUnit, to: WeightUnit): String {
+        val value = text.trim().toFloatOrNull() ?: return text
+        return Units.weightNumber(Units.displayToKg(value, from), to)
+    }
+
+    /** [text] in [to] instead of [from]. Left as it is when it is not a number yet. */
+    private fun convertDistance(text: String, from: DistanceUnit, to: DistanceUnit): String {
+        val value = text.trim().toDoubleOrNull() ?: return text
+        return Units.goalDistanceNumber(Units.displayToMeters(value, from), to)
+    }
+
+    /** Fills the height boxes of [to] from the ones being left. Nothing happens while they are empty. */
+    private fun convertHeight(to: HeightUnit) {
+        if (to == HeightUnit.FT_IN) {
+            val cm = height.value.trim().toFloatOrNull() ?: return
+            val feetInches = Units.cmToFeetInches(cm)
+            savedState[KEY_FEET] = feetInches.feet.toString()
+            savedState[KEY_INCHES] = feetInches.inches.toString()
+        } else {
+            val ft = feet.value.toIntOrNull() ?: return
+            val inch = inches.value.toIntOrNull() ?: 0
+            savedState[KEY_HEIGHT] = formatKg(Units.feetInchesToCm(ft.toFloat(), inch.toFloat()))
+        }
     }
 
     fun onGoalSelected(goal: FitnessGoal) {
@@ -193,6 +272,8 @@ class GoalSetupViewModel(
         FitnessGoal.valueOf(goal.value),
         TrainingPlace.valueOf(place.value),
         genderOf(gender.value),
+        weeklyMinutes.value,
+        weeklyDistance.value,
         unitPrefs.value,
     )
 
@@ -205,9 +286,16 @@ class GoalSetupViewModel(
         val goal: FitnessGoal,
         val place: TrainingPlace,
         val gender: Gender?,
+        val weeklyMinutes: String,
+        val weeklyDistance: String,
         val units: UnitPrefs,
     ) {
         private val weightRange get() = Units.bodyWeightRange(units.weight)
+        private val distanceRange get() = Units.weeklyDistanceRange(units.distance)
+
+        /** The weekly goals may be left empty. Anything typed has to be a number in range. */
+        private fun optionalError(text: String, range: ClosedFloatingPointRange<Float>) =
+            if (text.isBlank()) null else ProfileValidator.check(text, range)
 
         /** The height in cm from whichever unit the user types in, or null while it is not valid. */
         private fun heightCm(): Float? {
@@ -234,6 +322,8 @@ class GoalSetupViewModel(
             if (ProfileValidator.check(weight, weightRange) != null) return null
             if (ProfileValidator.check(goalWeight, weightRange) != null) return null
             val gender = gender ?: return null
+            if (optionalError(weeklyMinutes, Units.WEEKLY_MINUTES_RANGE) != null) return null
+            if (optionalError(weeklyDistance, distanceRange) != null) return null
             return UserProfile(
                 heightCm = cm,
                 weightKg = Units.displayToKg(weight.trim().toFloat(), units.weight),
@@ -241,6 +331,9 @@ class GoalSetupViewModel(
                 goal = goal,
                 place = place,
                 gender = gender,
+                // Empty goals are saved as null, so the rings use the defaults.
+                weeklyMinutesGoal = weeklyMinutes.trim().toIntOrNull(),
+                weeklyDistanceGoalM = weeklyDistance.trim().toDoubleOrNull()?.let { Units.displayToMeters(it, units.distance) },
             )
         }
 
@@ -271,12 +364,16 @@ class GoalSetupViewModel(
                 goal = goal,
                 place = place,
                 gender = gender,
+                weeklyMinutes = weeklyMinutes,
+                weeklyDistance = weeklyDistance,
                 units = units,
                 heightError = if (units.height == HeightUnit.CM) errorFor(height, ProfileValidator.HEIGHT_CM_RANGE) else null,
                 heightFeetError = feetError,
                 heightInchesError = inchesError,
                 weightError = errorFor(weight, weightRange),
                 goalWeightError = errorFor(goalWeight, weightRange),
+                weeklyMinutesError = optionalError(weeklyMinutes, Units.WEEKLY_MINUTES_RANGE),
+                weeklyDistanceError = optionalError(weeklyDistance, distanceRange),
                 plan = StarterPlan.suggest(goal, place),
                 canSave = toProfile() != null,
                 isDone = isDone,
@@ -293,6 +390,8 @@ class GoalSetupViewModel(
         private const val KEY_GOAL = "goal"
         private const val KEY_PLACE = "place"
         private const val KEY_GENDER = "gender"
+        private const val KEY_WEEKLY_MINUTES = "weekly_minutes"
+        private const val KEY_WEEKLY_DISTANCE = "weekly_distance"
 
         private fun genderOf(name: String?): Gender? = Gender.entries.firstOrNull { it.name == name }
 

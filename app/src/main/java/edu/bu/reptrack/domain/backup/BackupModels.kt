@@ -27,6 +27,8 @@ data class BackupRun(
     val distanceM: Double,
     val durationMs: Long,
     val calories: Int,
+    /** The path on the map, as an encoded polyline. Null for a run with no route, or from an older backup. */
+    val route: String? = null,
 )
 
 data class BackupWeight(val loggedAt: Long, val weightKg: Float)

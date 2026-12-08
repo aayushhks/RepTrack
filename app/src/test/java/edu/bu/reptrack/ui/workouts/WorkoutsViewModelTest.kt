@@ -5,6 +5,9 @@ import edu.bu.reptrack.domain.profile.FitnessGoal
 import edu.bu.reptrack.domain.profile.PlanType
 import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.profile.UserProfile
+import edu.bu.reptrack.data.run.ActiveRun
+import edu.bu.reptrack.ui.run.RunInProgress
+import edu.bu.reptrack.domain.run.RunProgress
 import edu.bu.reptrack.domain.run.RunSummary
 import edu.bu.reptrack.domain.workout.PlanDayStatus
 import edu.bu.reptrack.domain.workout.SuggestedRoutines
@@ -15,10 +18,13 @@ import edu.bu.reptrack.testing.FakeRunRepository
 import edu.bu.reptrack.testing.FakeWeightRepository
 import edu.bu.reptrack.testing.FakeWorkoutRepository
 import edu.bu.reptrack.testing.MainDispatcherRule
+import edu.bu.reptrack.domain.workout.DayMark
+import edu.bu.reptrack.domain.workout.WeekRings
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -426,5 +432,98 @@ class WorkoutsViewModelTest {
         assertNull(viewModel.uiState.value.unfinished)
         assertEquals(lastSetAt, workouts.allSessions.single().finishedAt)
         assertEquals(1, viewModel.uiState.value.workoutsThisWeek)
+    }
+
+    // ---- This week's rings and planned days ----
+
+    @Test
+    fun theRings_followThisWeeksWorkoutsAndRuns_againstThePlan() = runTest {
+        repository.saveProfile(muscleAtGym)
+        clock = at("2026-11-16")
+        val id = workouts.startSession("upper", "Upper body")
+        workouts.addSet(id, "Bench press", 60f, 8)
+        clock += 45 * 60_000L
+        workouts.finishSession(id)
+        clock = at("2026-11-18")
+        runs.saveRun(
+            edu.bu.reptrack.domain.run.RunSummary(startedAt = clock - 30 * 60_000L, finishedAt = clock, distanceM = 4_000.0, durationMs = 30 * 60_000L, calories = 250),
+            emptyList(),
+        )
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+
+        val state = viewModel.uiState.value
+        assertEquals(1, state.rings.workouts)
+        assertEquals(state.trainingDays.size, state.rings.workoutsGoal)
+        assertEquals(75, state.rings.activeMinutes)
+        assertEquals(4_000.0, state.rings.distanceM, 0.01)
+    }
+
+    @Test
+    fun theRings_useTheWeeklyGoalsFromTheProfile() = runTest {
+        repository.saveProfile(muscleAtGym.copy(weeklyMinutesGoal = 300, weeklyDistanceGoalM = 20_000.0))
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+
+        val rings = viewModel.uiState.value.rings
+        assertEquals(300, rings.minutesGoal)
+        assertEquals(20_000.0, rings.distanceGoalM, 0.01)
+    }
+
+    @Test
+    fun theRings_withNoGoalsSet_useTheDefaults() = runTest {
+        repository.saveProfile(muscleAtGym)
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+
+        val rings = viewModel.uiState.value.rings
+        assertEquals(WeekRings.MINUTES_GOAL, rings.minutesGoal)
+        assertEquals(WeekRings.DISTANCE_GOAL_M, rings.distanceGoalM, 0.01)
+    }
+
+    @Test
+    fun aPlannedDayThatWentByEmpty_isMarkedMissed() = runTest {
+        repository.saveProfile(muscleAtGym)
+        plan.setTrainingDays(setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY))
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+
+        val marks = viewModel.uiState.value.week.map { it.mark }
+        assertEquals(DayMark.MISSED, marks[0])
+        assertEquals(DayMark.DUE, marks[2])
+    }
+
+    @Test
+    fun withoutAPlan_noDayIsMissed() = runTest {
+        val viewModel = newViewModel()
+        startCollecting(viewModel)
+
+        assertTrue(viewModel.uiState.value.week.none { it.mark == DayMark.MISSED })
+    }
+
+    // ---- A walk or run still recording ----
+
+    @Test
+    fun aRunStillRecording_isOffered_withItsDistanceRoundedTo10m() = runTest {
+        val startedAt = clock - 10 * 60_000L
+        val active = MutableStateFlow<ActiveRun?>(ActiveRun(startedAt, RunProgress(distanceM = 1_234.0)))
+        val viewModel = WorkoutsViewModel(
+            repository, SavedStateHandle(), workouts, runs, weights, plan, now = { clock }, zone = zone, activeRun = active,
+        )
+
+        // There from the first frame, so the card never shows Start for a moment.
+        assertEquals(RunInProgress(startedAt, 1_230.0), viewModel.runInProgress.value)
+
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.runInProgress.collect {} }
+        active.value = ActiveRun(startedAt, RunProgress(distanceM = 1_236.0))
+        assertEquals(1_240.0, viewModel.runInProgress.value!!.distanceM, 0.01)
+
+        active.value = null
+        assertNull(viewModel.runInProgress.value)
+    }
+
+    @Test
+    fun noRunRecording_meansNothingToGoBackTo() = runTest {
+        assertNull(newViewModel().runInProgress.value)
     }
 }

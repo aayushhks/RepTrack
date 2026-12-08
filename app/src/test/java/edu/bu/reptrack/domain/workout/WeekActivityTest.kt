@@ -71,4 +71,37 @@ class WeekActivityTest {
         assertEquals("upper", nextRoutine(routines, lastRoutineId = "full_body_a")!!.id)
         assertNull(nextRoutine(emptyList(), lastRoutineId = null))
     }
+
+    // ---- Planned days: done, missed or still to come ----
+
+    @Test
+    fun plannedDays_showDone_missed_dueToday_andAhead() {
+        val planned = setOf(java.time.DayOfWeek.MONDAY, java.time.DayOfWeek.TUESDAY, java.time.DayOfWeek.WEDNESDAY, java.time.DayOfWeek.FRIDAY)
+        val week = WeekActivity.thisWeek(
+            workoutTimes = listOf(at("2026-11-16")),
+            runTimes = emptyList(),
+            nowMillis = now,
+            zone = zone,
+            plannedDays = planned,
+        )
+
+        assertEquals(
+            listOf(DayMark.DONE, DayMark.MISSED, DayMark.DUE, DayMark.REST, DayMark.PLANNED, DayMark.REST, DayMark.REST),
+            week.map { it.mark },
+        )
+    }
+
+    @Test
+    fun aRestDayWithSomethingDone_stillCountsAsDone() {
+        val week = WeekActivity.thisWeek(listOf(at("2026-11-17")), emptyList(), now, zone, plannedDays = emptySet())
+
+        assertEquals(DayMark.DONE, week[1].mark)
+    }
+
+    @Test
+    fun withoutAPlan_noDayIsMissed() {
+        val week = WeekActivity.thisWeek(emptyList(), emptyList(), now, zone)
+
+        assertEquals(List(7) { DayMark.REST }, week.map { it.mark })
+    }
 }

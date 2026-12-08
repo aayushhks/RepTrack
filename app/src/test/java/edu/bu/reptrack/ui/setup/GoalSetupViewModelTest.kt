@@ -297,4 +297,189 @@ class GoalSetupViewModelTest {
         assertEquals("5", state.heightFeet)
         assertEquals("10", state.heightInches)
     }
+
+    // ---- Picking units at setup ----
+
+    private fun withSavedUnits() = GoalSetupViewModel(repository, weights, SavedStateHandle(), now = { clock }, units = repository.units)
+
+    @Test
+    fun pickingPoundsAndFeet_changesWhatIsTyped_andSavesTheChoice() = runTest {
+        val viewModel = withSavedUnits()
+        viewModel.fillValidForm()
+
+        viewModel.onUnitsChange(UnitPrefs.US)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(UnitPrefs.US, state.units)
+        assertEquals(UnitPrefs.US, repository.savedUnits)
+        // 82 kg and 76 kg in pounds, and 178 cm in feet and inches.
+        assertEquals("180.8", state.weight)
+        assertEquals("167.6", state.goalWeight)
+        assertEquals("5", state.heightFeet)
+        assertEquals("10", state.heightInches)
+        assertTrue(state.canSave)
+    }
+
+    @Test
+    fun goingBackToMetric_changesThemBack() = runTest {
+        val viewModel = withSavedUnits()
+        viewModel.onUnitsChange(UnitPrefs.US)
+        viewModel.onHeightFeetChange("5")
+        viewModel.onHeightInchesChange("10")
+        viewModel.onWeightChange("180")
+
+        viewModel.onUnitsChange(UnitPrefs())
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals("177.8", state.height)
+        assertEquals("81.6", state.weight)
+        assertEquals(UnitPrefs(), repository.savedUnits)
+    }
+
+    @Test
+    fun emptyBoxes_stayEmpty_whenTheUnitsChange() = runTest {
+        val viewModel = withSavedUnits()
+
+        viewModel.onUnitsChange(UnitPrefs.US)
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals("", state.weight)
+        assertEquals("", state.heightFeet)
+        assertFalse(state.canSave)
+    }
+
+    @Test
+    fun savingInPounds_storesKilograms() = runTest {
+        val viewModel = withSavedUnits()
+        viewModel.onUnitsChange(UnitPrefs.US)
+        viewModel.onHeightFeetChange("5")
+        viewModel.onHeightInchesChange("10")
+        viewModel.onWeightChange("180")
+        viewModel.onGoalWeightChange("170")
+        viewModel.onGenderSelected(Gender.MALE)
+
+        viewModel.save()
+        advanceUntilIdle()
+
+        val saved = repository.savedProfile!!
+        assertEquals(81.6f, saved.weightKg, 0.1f)
+        assertEquals(177.8f, saved.heightCm, 0.1f)
+    }
+
+    // ---- Weekly goals ----
+
+    @Test
+    fun weeklyGoals_leftEmpty_areSavedAsNull_soTheDefaultsApply() = runTest {
+        val viewModel = newViewModel()
+        viewModel.fillValidForm()
+
+        viewModel.save()
+        advanceUntilIdle()
+
+        val saved = repository.savedProfile!!
+        assertNull(saved.weeklyMinutesGoal)
+        assertNull(saved.weeklyDistanceGoalM)
+    }
+
+    @Test
+    fun weeklyGoals_typed_areSaved_inMinutesAndMeters() = runTest {
+        val viewModel = newViewModel()
+        viewModel.fillValidForm()
+        viewModel.onWeeklyMinutesChange("200")
+        viewModel.onWeeklyDistanceChange("15")
+
+        viewModel.save()
+        advanceUntilIdle()
+
+        val saved = repository.savedProfile!!
+        assertEquals(200, saved.weeklyMinutesGoal)
+        assertEquals(15_000.0, saved.weeklyDistanceGoalM!!, 0.01)
+    }
+
+    @Test
+    fun weeklyDistance_inMiles_isSavedInMeters() = runTest {
+        val viewModel = imperialViewModel()
+        viewModel.onHeightFeetChange("5")
+        viewModel.onHeightInchesChange("10")
+        viewModel.onWeightChange("180")
+        viewModel.onGoalWeightChange("170")
+        viewModel.onGenderSelected(Gender.MALE)
+        viewModel.onWeeklyDistanceChange("6.2")
+
+        viewModel.save()
+        advanceUntilIdle()
+
+        assertEquals(9_977.9, repository.savedProfile!!.weeklyDistanceGoalM!!, 0.1)
+    }
+
+    @Test
+    fun weeklyGoals_outOfRange_showErrors_andBlockSave() = runTest {
+        val viewModel = newViewModel()
+        viewModel.fillValidForm()
+        viewModel.onWeeklyMinutesChange("5")
+        viewModel.onWeeklyDistanceChange("0")
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(FieldError.OUT_OF_RANGE, state.weeklyMinutesError)
+        assertEquals(FieldError.OUT_OF_RANGE, state.weeklyDistanceError)
+        assertFalse(state.canSave)
+
+        viewModel.onWeeklyMinutesChange("")
+        viewModel.onWeeklyDistanceChange("")
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.weeklyMinutesError)
+        assertTrue(viewModel.uiState.value.canSave)
+    }
+
+    @Test
+    fun weeklyMinutes_keepsWholeMinutesOnly() = runTest {
+        val viewModel = newViewModel()
+
+        viewModel.onWeeklyMinutesChange("1h50.5")
+        advanceUntilIdle()
+
+        assertEquals("1505", viewModel.uiState.value.weeklyMinutes)
+    }
+
+    @Test
+    fun switchingToMiles_changesTheTypedDistance() = runTest {
+        val viewModel = withSavedUnits()
+        viewModel.onWeeklyDistanceChange("10")
+
+        viewModel.onUnitsChange(UnitPrefs.US)
+        advanceUntilIdle()
+
+        assertEquals("6.2", viewModel.uiState.value.weeklyDistance)
+    }
+
+    @Test
+    fun savedWeeklyGoals_openFilledIn_inTheUsersUnit() = runTest {
+        repository.saveProfile(
+            UserProfile(
+                177.8f, 81.65f, 77.1f, FitnessGoal.STAY_FIT, TrainingPlace.GYM, Gender.MALE,
+                weeklyMinutesGoal = 200, weeklyDistanceGoalM = 10_000.0,
+            ),
+        )
+
+        val state = imperialViewModel().uiState.value
+
+        assertEquals("200", state.weeklyMinutes)
+        assertEquals("6.2", state.weeklyDistance)
+    }
+
+    @Test
+    fun aProfileWithoutWeeklyGoals_opensWithThemEmpty() = runTest {
+        repository.saveProfile(UserProfile(178f, 82f, 76f, FitnessGoal.STAY_FIT, TrainingPlace.GYM, Gender.MALE))
+
+        val state = newViewModel().uiState.value
+
+        assertEquals("", state.weeklyMinutes)
+        assertEquals("", state.weeklyDistance)
+        assertTrue(state.canSave)
+    }
 }

@@ -19,6 +19,7 @@ import edu.bu.reptrack.domain.settings.ThemeMode
 import edu.bu.reptrack.domain.units.UnitPrefs
 import edu.bu.reptrack.domain.workout.startOfWeekMillis
 import java.time.ZoneId
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** One finished workout of this week, for the list on the Profile tab. */
 data class WeekWorkout(val id: Long, val name: String, val finishedAt: Long)
@@ -44,6 +46,10 @@ data class ProfileUiState(
     /** The units picked in settings. */
     val units: UnitPrefs = UnitPrefs(),
     val showSignOutDialog: Boolean = false,
+    /** Backing up before signing out, so the button waits. */
+    val signingOut: Boolean = false,
+    /** The backup before signing out did not go through: signing out now would lose what was not backed up. */
+    val showNotBackedUpDialog: Boolean = false,
     /** True once sign-out finished, so the screen can go to sign in. */
     val signedOut: Boolean = false,
     /** When this account was last backed up from this phone, or null. */
@@ -79,6 +85,8 @@ class ProfileViewModel(
 
     private data class LocalState(
         val showSignOutDialog: Boolean = false,
+        val signingOut: Boolean = false,
+        val showNotBackedUpDialog: Boolean = false,
         val signedOut: Boolean = false,
         val backupBusy: Boolean = false,
         val backupMessage: BackupMessage? = null,
@@ -120,6 +128,8 @@ class ProfileViewModel(
             themeMode = themeMode,
             units = units,
             showSignOutDialog = local.showSignOutDialog,
+            signingOut = local.signingOut,
+            showNotBackedUpDialog = local.showNotBackedUpDialog,
             signedOut = local.signedOut,
             lastBackupAt = lastBackupAt,
             backupOtherAccount = otherAccount,
@@ -151,13 +161,49 @@ class ProfileViewModel(
         local.update { it.copy(showSignOutDialog = false) }
     }
 
-    /** Signs out of Firebase. Workouts and stats stay on the phone. */
+    /**
+     * Signs out. Everything is backed up to the account first, then cleared from the phone, so the
+     * next person to sign in on it only sees their own data, and this account gets it back by signing
+     * in again. If the backup does not go through, nothing is cleared and the user is asked first.
+     */
     fun signOut() {
-        local.update { it.copy(showSignOutDialog = false) }
+        if (local.value.signingOut) return
+        local.update { it.copy(showSignOutDialog = false, signingOut = true, backupMessage = null) }
         viewModelScope.launch {
-            authRepository.signOut()
-            local.update { it.copy(signedOut = true) }
+            // Offline, the cloud can wait forever for a connection, so the backup gets a time limit.
+            val result = withTimeoutOrNull(SIGN_OUT_BACKUP_TIMEOUT_MS) { backupRepository.backUp() }
+            if (result is BackupResult.Success) {
+                finishSignOut()
+            } else {
+                local.update { it.copy(signingOut = false, showNotBackedUpDialog = true) }
+            }
         }
+    }
+
+    /** Signs out even though the backup did not go through. What was not backed up is lost. */
+    fun signOutWithoutBackup() {
+        if (local.value.signingOut) return
+        local.update { it.copy(showNotBackedUpDialog = false, signingOut = true) }
+        viewModelScope.launch { finishSignOut() }
+    }
+
+    /** Stays signed in, with everything still on the phone, to try again later. */
+    fun dismissNotBackedUp() {
+        local.update { it.copy(showNotBackedUpDialog = false) }
+    }
+
+    // Signed out first, so no new backup starts for this account while the phone is being cleared.
+    private suspend fun finishSignOut() {
+        authRepository.signOut()
+        try {
+            backupRepository.clearPhone()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // Signed out anyway. What is left on the phone belongs to no account, so the next sign-in
+            // takes it over, the same as data from using the app without an account.
+        }
+        local.update { it.copy(signingOut = false, signedOut = true) }
     }
 
     /** Uploads everything on the phone to the account. Ignored while another backup or restore runs. */
@@ -200,6 +246,9 @@ class ProfileViewModel(
     }
 
     companion object {
+        /** How long signing out waits for the backup before asking whether to sign out anyway. */
+        private const val SIGN_OUT_BACKUP_TIMEOUT_MS = 20_000L
+
         val Factory = viewModelFactory {
             initializer {
                 val container = (this[APPLICATION_KEY] as RepTrackApplication).container

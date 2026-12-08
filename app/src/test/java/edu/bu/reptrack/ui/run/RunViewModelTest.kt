@@ -12,6 +12,7 @@ import edu.bu.reptrack.testing.FakeWatchSync
 import edu.bu.reptrack.domain.units.DistanceUnit
 import edu.bu.reptrack.domain.units.UnitPrefs
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import edu.bu.reptrack.testing.MainDispatcherRule
 import edu.bu.reptrack.testing.pointNorth
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -42,12 +43,23 @@ class RunViewModelTest {
     private val profiles = FakeProfileRepository()
 
     private lateinit var recorder: RunRecorder
+    private lateinit var session: RunSession
 
     private val watch = FakeWatchSync()
 
     private fun TestScope.newViewModel(units: UnitPrefs = UnitPrefs()): RunViewModel {
-        recorder = RunRecorder(tracker, backgroundScope + UnconfinedTestDispatcher(testScheduler)) { clock }
-        val viewModel = RunViewModel(recorder, runs, service, profiles, units = flowOf(units), watch = watch) { clock }
+        val appScope = backgroundScope + UnconfinedTestDispatcher(testScheduler)
+        recorder = RunRecorder(tracker, appScope) { clock }
+        session = RunSession(
+            recorder = recorder,
+            runs = runs,
+            watch = watch,
+            weightKg = profiles.profile.map { it?.weightKg },
+            distanceUnit = flowOf(units.distance),
+            scope = appScope,
+            now = { clock },
+        )
+        val viewModel = RunViewModel(recorder, session, service, profiles) { clock }
         // uiState only updates while someone collects it, like the screen does.
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
         return viewModel
@@ -180,22 +192,21 @@ class RunViewModelTest {
     }
 
     @Test
-    fun leaving_withNoRun_doesNotAsk() = runTest {
+    fun discard_withNoRun_asksNothing() = runTest {
         val viewModel = newViewModel()
-        viewModel.requestLeave()
+        viewModel.requestDiscard()
 
-        assertFalse(viewModel.uiState.value.showLeaveDialog)
-        assertEquals(RunOutcome.DISCARDED, viewModel.uiState.value.outcome)
+        assertFalse(viewModel.uiState.value.showDiscardDialog)
     }
 
     @Test
-    fun leaving_duringARun_asksFirst_andDiscardSavesNothing() = runTest {
+    fun discard_duringARun_asksFirst_thenSavesNothing() = runTest {
         val viewModel = newViewModel()
         viewModel.start()
         runMeters(50)
 
-        viewModel.requestLeave()
-        assertTrue(viewModel.uiState.value.showLeaveDialog)
+        viewModel.requestDiscard()
+        assertTrue(viewModel.uiState.value.showDiscardDialog)
 
         viewModel.discard()
 
@@ -209,11 +220,25 @@ class RunViewModelTest {
         val viewModel = newViewModel()
         viewModel.start()
 
-        viewModel.requestLeave()
-        viewModel.dismissLeave()
+        viewModel.requestDiscard()
+        viewModel.dismissDiscard()
 
-        assertFalse(viewModel.uiState.value.showLeaveDialog)
+        assertFalse(viewModel.uiState.value.showDiscardDialog)
         assertTrue(viewModel.uiState.value.isRunning)
+    }
+
+    @Test
+    fun aRunStartedBefore_showsWhenTheScreenOpensAgain() = runTest {
+        newViewModel().start()
+        runMeters(100)
+
+        // The screen was left mid-run and opened again: the recording kept going without it.
+        val again = RunViewModel(recorder, session, service, profiles) { clock }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { again.uiState.collect {} }
+
+        assertTrue(again.uiState.value.isRunning)
+        assertEquals(100.0, again.uiState.value.distanceM, 0.5)
+        assertEquals(1, service.starts)
     }
 
     @Test

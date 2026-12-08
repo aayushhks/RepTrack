@@ -66,10 +66,11 @@ import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.profile.UserProfile
 import edu.bu.reptrack.domain.profile.WeightGoalGap
 import edu.bu.reptrack.domain.profile.weightGoalGap
+import edu.bu.reptrack.ui.run.RunInProgress
+import edu.bu.reptrack.ui.units.distanceLabel
+import edu.bu.reptrack.ui.units.distanceNumber
 import edu.bu.reptrack.ui.units.weightNumber
 import edu.bu.reptrack.ui.units.weightText
-import edu.bu.reptrack.domain.workout.DayActivity
-import edu.bu.reptrack.domain.workout.DayKind
 import edu.bu.reptrack.domain.workout.PlanDay
 import edu.bu.reptrack.domain.workout.PlanDayStatus
 import edu.bu.reptrack.domain.workout.StarterRoutines
@@ -83,7 +84,6 @@ import edu.bu.reptrack.ui.components.Overline
 import edu.bu.reptrack.ui.components.VoltCard
 import edu.bu.reptrack.ui.components.labelRes
 import edu.bu.reptrack.ui.components.readableWidth
-import edu.bu.reptrack.ui.navigation.Routes
 import edu.bu.reptrack.ui.plan.RoutineNameDialog
 import edu.bu.reptrack.ui.theme.RepTrackTheme
 import edu.bu.reptrack.ui.theme.statStyle
@@ -107,8 +107,10 @@ fun WorkoutsRoute(
     viewModel: WorkoutsViewModel = viewModel(factory = WorkoutsViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val runInProgress by viewModel.runInProgress.collectAsStateWithLifecycle()
     WorkoutsScreen(
         state = state,
+        runInProgress = runInProgress,
         onPlaceSelected = viewModel::onPlaceSelected,
         onStartWorkout = onStartWorkout,
         onStartRun = onStartRun,
@@ -151,6 +153,8 @@ fun WorkoutsScreen(
     onResumeWorkout: (UnfinishedWorkout) -> Unit = {},
     /** Saves the workout that was left unfinished to history, as it was. */
     onSaveUnfinished: () -> Unit = {},
+    /** The walk or run being recorded, if any. Its card goes back to it instead of starting one. */
+    runInProgress: RunInProgress? = null,
 ) {
     var showNewRoutine by rememberSaveable { mutableStateOf(false) }
     var showSuggested by rememberSaveable { mutableStateOf(false) }
@@ -218,13 +222,13 @@ fun WorkoutsScreen(
 
         val profile = state.profile
         if (profile != null) {
-            GoalCard(profile = profile, goalProgress = state.goalProgress, week = state.week)
+            GoalCard(profile = profile, goalProgress = state.goalProgress)
         } else {
             SetUpPlanCard(onSetUpPlan = onSetUpPlan)
-            if (state.week.isNotEmpty()) {
-                VoltCard { WeekStrip(week = state.week) }
-            }
         }
+
+        // This week's rings and its days, done or missed.
+        if (state.week.isNotEmpty()) ThisWeekCard(rings = state.rings, week = state.week)
 
         // The user's own plan is the same at the gym and at home, so there is nothing to switch. Without a plan there is nothing to switch either.
         if (!state.isCustomPlan && profile != null) SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -262,18 +266,14 @@ fun WorkoutsScreen(
             WeekPlanCard(week = state.weekPlan, onOpen = onOpenPlan)
             if (state.otherRoutines.isNotEmpty()) {
                 SectionLabel(R.string.workouts_routines_label)
-                state.otherRoutines.forEach { routine ->
-                    RoutineRow(routine = routine, onStart = { onStartWorkout(routine.id) }, onOpen = { onOpenRoutine(routine.id) })
-                }
+                RoutineList(routines = state.otherRoutines, onStartWorkout = onStartWorkout, onOpenRoutine = onOpenRoutine)
             }
         } else {
             // With no plan there are no workouts to suggest: only what the user makes themselves shows.
             if (state.weekPlan.isNotEmpty()) WeekPlanCard(week = state.weekPlan, onOpen = onOpenPlan)
             if (state.routines.isNotEmpty()) {
                 SectionLabel(R.string.workouts_routines_label)
-                state.routines.forEach { routine ->
-                    RoutineRow(routine = routine, onStart = { onStartWorkout(routine.id) }, onOpen = { onOpenRoutine(routine.id) })
-                }
+                RoutineList(routines = state.routines, onStartWorkout = onStartWorkout, onOpenRoutine = onOpenRoutine)
             }
         }
 
@@ -300,16 +300,6 @@ fun WorkoutsScreen(
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.workouts_new_routine_title), style = MaterialTheme.typography.titleMedium)
         }
-        ListRow(
-            icon = R.drawable.ic_play,
-            iconTint = MaterialTheme.colorScheme.primary,
-            iconContainer = MaterialTheme.colorScheme.surfaceContainerHigh,
-            title = stringResource(R.string.workouts_free_title),
-            subtitle = stringResource(R.string.workouts_free_message),
-            startLabel = stringResource(R.string.workouts_free_title),
-            startTag = "start_free",
-            onStart = { onStartWorkout(Routes.FREE_WORKOUT) },
-        )
         if (state.suggestedRoutines.isNotEmpty()) {
             TextButton(
                 onClick = { showSuggested = true },
@@ -323,7 +313,7 @@ fun WorkoutsScreen(
         }
 
         SectionLabel(R.string.workouts_cardio_label)
-        RunRow(onStart = onStartRun)
+        RunRow(inProgress = runInProgress, onStart = onStartRun)
     }
 }
 
@@ -424,7 +414,7 @@ private fun Header(streakDays: Int, today: LocalDate?) {
 
 /** The goal ring, the weight from now to the goal, and this week's days. */
 @Composable
-private fun GoalCard(profile: UserProfile, goalProgress: Float?, week: List<DayActivity>) {
+private fun GoalCard(profile: UserProfile, goalProgress: Float?) {
     VoltCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             val progress = goalProgress ?: 0f
@@ -454,7 +444,6 @@ private fun GoalCard(profile: UserProfile, goalProgress: Float?, week: List<DayA
                 )
             }
         }
-        if (week.isNotEmpty()) WeekStrip(week = week)
     }
 }
 
@@ -465,56 +454,6 @@ private fun weightGapText(profile: UserProfile): String =
         is WeightGoalGap.ToGain -> stringResource(R.string.workouts_weight_to_gain, weightText(gap.kg))
         WeightGoalGap.AtGoal -> stringResource(R.string.workouts_weight_at_goal)
     }
-
-/**
- * Monday to Sunday as dots: lime for a workout, orange for a walk or run, a ring for today.
- * The colors also differ in lightness, and TalkBack reads one summary sentence instead.
- */
-@Composable
-private fun WeekStrip(week: List<DayActivity>) {
-    val summary = stringResource(
-        R.string.workouts_week_summary,
-        pluralStringResource(R.plurals.workout_count, week.count { it.kind == DayKind.WORKOUT }, week.count { it.kind == DayKind.WORKOUT }),
-        pluralStringResource(R.plurals.run_count, week.count { it.kind == DayKind.RUN }, week.count { it.kind == DayKind.RUN }),
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("week_strip")
-            .clearAndSetSemantics { contentDescription = summary },
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        week.forEach { day ->
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = day.date.dayOfWeek.getDisplayName(DateTextStyle.NARROW, Locale.getDefault()),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (day.isToday) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                val fill = when (day.kind) {
-                    DayKind.WORKOUT -> MaterialTheme.colorScheme.primaryContainer
-                    DayKind.RUN -> MaterialTheme.colorScheme.tertiary
-                    DayKind.NONE -> MaterialTheme.colorScheme.surfaceContainerHigh
-                }
-                Surface(
-                    modifier = Modifier.size(28.dp),
-                    shape = CircleShape,
-                    color = fill,
-                    border = if (day.isToday && day.kind == DayKind.NONE) {
-                        BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-                    } else {
-                        null
-                    },
-                ) {}
-            }
-        }
-    }
-}
 
 /**
  * A workout that was started but never finished, for example because the app was closed from
@@ -718,6 +657,40 @@ private fun SetUpPlanCard(onSetUpPlan: () -> Unit) {
     }
 }
 
+/** Only this many routines show at first, so a long list does not push everything else off the screen. */
+private const val ROUTINES_SHOWN = 5
+
+/** The routines, with Show all and Show less when there are more than [ROUTINES_SHOWN]. */
+@Composable
+private fun RoutineList(
+    routines: List<WorkoutTemplate>,
+    onStartWorkout: (routineId: String) -> Unit,
+    onOpenRoutine: (routineId: String) -> Unit,
+) {
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    val shown = if (showAll) routines else routines.take(ROUTINES_SHOWN)
+    shown.forEach { routine ->
+        RoutineRow(routine = routine, onStart = { onStartWorkout(routine.id) }, onOpen = { onOpenRoutine(routine.id) })
+    }
+    if (routines.size > ROUTINES_SHOWN) {
+        TextButton(
+            onClick = { showAll = !showAll },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("routines_toggle"),
+        ) {
+            Text(
+                if (showAll) {
+                    stringResource(R.string.workouts_show_less)
+                } else {
+                    stringResource(R.string.workouts_show_all, routines.size)
+                },
+            )
+        }
+    }
+}
+
 /** One routine: a dumbbell tile, its name and size, and Start. Tap the card to see its exercises. */
 @Composable
 private fun RoutineRow(routine: WorkoutTemplate, onStart: () -> Unit, onOpen: () -> Unit) {
@@ -766,18 +739,47 @@ private fun WeekPlanCard(week: List<PlanDay>, onOpen: () -> Unit) {
     )
 }
 
-/** A GPS walk or run, in orange like all cardio. */
+/**
+ * A GPS walk or run, in orange like all cardio. While one is recording ([inProgress]), the card
+ * says so, with the distance so far, and its button opens that run instead of starting a new one.
+ */
 @Composable
-private fun RunRow(onStart: () -> Unit) {
+private fun RunRow(inProgress: RunInProgress?, onStart: () -> Unit) {
+    if (inProgress == null) {
+        ListRow(
+            icon = R.drawable.ic_run,
+            iconTint = MaterialTheme.colorScheme.tertiary,
+            iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
+            title = stringResource(R.string.workouts_run_title),
+            subtitle = stringResource(R.string.workouts_run_message),
+            startLabel = stringResource(R.string.workouts_run_start),
+            startTag = "start_run",
+            onStart = onStart,
+        )
+        return
+    }
+    // Just the time if it started today, the date too if it started before.
+    val started = DateUtils.formatSameDayTime(
+        inProgress.startedAt,
+        System.currentTimeMillis(),
+        DateFormat.MEDIUM,
+        DateFormat.SHORT,
+    ).toString()
     ListRow(
         icon = R.drawable.ic_run,
         iconTint = MaterialTheme.colorScheme.tertiary,
         iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
-        title = stringResource(R.string.workouts_run_title),
-        subtitle = stringResource(R.string.workouts_run_message),
-        startLabel = stringResource(R.string.workouts_run_start),
-        startTag = "start_run",
+        title = stringResource(R.string.workouts_run_active_title),
+        subtitle = stringResource(
+            R.string.workouts_run_active_message,
+            distanceNumber(inProgress.distanceM),
+            distanceLabel(),
+            started,
+        ),
+        startLabel = stringResource(R.string.workouts_run_open_description),
+        startTag = "open_run",
         onStart = onStart,
+        buttonText = stringResource(R.string.workouts_run_open),
     )
 }
 
@@ -798,6 +800,7 @@ private fun ListRow(
     onOpen: (() -> Unit)? = null,
     openTag: String? = null,
     openLabel: String = stringResource(R.string.workouts_open_routine),
+    buttonText: String = stringResource(R.string.workouts_start),
 ) {
     val open = if (onOpen == null) {
         Modifier
@@ -826,7 +829,7 @@ private fun ListRow(
                         .semantics { if (startLabel != null) contentDescription = startLabel }
                         .then(if (startTag != null) Modifier.testTag(startTag) else Modifier),
                 ) {
-                    Text(stringResource(R.string.workouts_start))
+                    Text(buttonText)
                 }
             } else {
                 Icon(

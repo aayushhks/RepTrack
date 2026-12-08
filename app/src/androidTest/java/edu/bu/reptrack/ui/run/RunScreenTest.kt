@@ -1,5 +1,6 @@
 package edu.bu.reptrack.ui.run
 
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import edu.bu.reptrack.ui.theme.RepTrackTheme
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -26,6 +28,7 @@ class RunScreenTest {
     private var started = false
     private var finished = false
     private var closed = false
+    private var discardTapped = false
     private var settingsOpened = false
 
     // The numbers sit inside blocks that TalkBack reads as one ("Time, 12:34"), so the tests
@@ -39,6 +42,7 @@ class RunScreenTest {
                     onFinish = { finished = true },
                     onClose = { closed = true },
                     onOpenSettings = { settingsOpened = true },
+                    onDiscard = { discardTapped = true },
                 )
             }
         }
@@ -78,12 +82,25 @@ class RunScreenTest {
     }
 
     @Test
-    fun discard_asksTheScreenToLeave() {
+    fun discard_isItsOwnButton_andDoesNotJustLeave() {
         show(RunUiState(isRunning = true, distanceM = 500.0))
 
         composeRule.onNodeWithTag("run_discard").performClick()
 
+        assertTrue(discardTapped)
+        assertFalse(closed)
+    }
+
+    @Test
+    fun back_duringARun_leavesTheScreen_andSaysTheRunKeepsGoing() {
+        show(RunUiState(isRunning = true, distanceM = 500.0))
+
+        composeRule.onNodeWithTag("run_close")
+            .assertContentDescriptionEquals("Back to the app. The run keeps recording.")
+            .performClick()
+
         assertTrue(closed)
+        assertFalse(discardTapped)
     }
 
     @Test

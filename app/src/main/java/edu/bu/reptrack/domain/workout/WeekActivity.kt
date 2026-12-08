@@ -9,18 +9,45 @@ import java.time.temporal.TemporalAdjusters
 /** What the user did on one day. A workout wins over a run when both happened. */
 enum class DayKind { NONE, WORKOUT, RUN }
 
+/**
+ * How a day shows in the week strip: done (a check), a planned day that went by with nothing
+ * done (a cross), today's planned workout still to do, a planned day still ahead, or a rest day.
+ */
+enum class DayMark { DONE, MISSED, DUE, PLANNED, REST }
+
 /** One day in the week strip on the Workouts tab. */
-data class DayActivity(val date: LocalDate, val kind: DayKind, val isToday: Boolean)
+data class DayActivity(
+    val date: LocalDate,
+    val kind: DayKind,
+    val isToday: Boolean,
+    /** A training day in the user's plan. */
+    val isPlanned: Boolean = false,
+    /** Before today. */
+    val isPast: Boolean = false,
+) {
+    val mark: DayMark
+        get() = when {
+            kind != DayKind.NONE -> DayMark.DONE
+            !isPlanned -> DayMark.REST
+            isPast -> DayMark.MISSED
+            isToday -> DayMark.DUE
+            else -> DayMark.PLANNED
+        }
+}
 
 /** The week strip and the streak. Pure Kotlin so it is easy to test. */
 object WeekActivity {
 
-    /** Monday to Sunday of the week that holds [nowMillis], with what was done on each day. */
+    /**
+     * Monday to Sunday of the week that holds [nowMillis], with what was done on each day and
+     * which of them are [plannedDays], so a planned day that went by empty shows as missed.
+     */
     fun thisWeek(
         workoutTimes: List<Long>,
         runTimes: List<Long>,
         nowMillis: Long,
         zone: ZoneId,
+        plannedDays: Set<DayOfWeek> = emptySet(),
     ): List<DayActivity> {
         val today = dateOf(nowMillis, zone)
         val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -33,7 +60,13 @@ object WeekActivity {
                 in runDays -> DayKind.RUN
                 else -> DayKind.NONE
             }
-            DayActivity(date, kind, isToday = date.isEqual(today))
+            DayActivity(
+                date = date,
+                kind = kind,
+                isToday = date.isEqual(today),
+                isPlanned = date.dayOfWeek in plannedDays,
+                isPast = date.isBefore(today),
+            )
         }
     }
 

@@ -6,8 +6,17 @@ import edu.bu.reptrack.data.auth.AuthResult
 import edu.bu.reptrack.testing.FakeAuthRepository
 import edu.bu.reptrack.testing.FakeProfileRepository
 import edu.bu.reptrack.testing.MainDispatcherRule
+import edu.bu.reptrack.domain.backup.BackupCounts
+import edu.bu.reptrack.domain.backup.RestoreResult
+import edu.bu.reptrack.domain.profile.FitnessGoal
+import edu.bu.reptrack.domain.profile.TrainingPlace
+import edu.bu.reptrack.domain.profile.UserProfile
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -193,5 +202,150 @@ class SignInViewModelTest {
         assertTrue(profile.signInSkipped)
         assertTrue(viewModel.uiState.value.isDone)
         assertTrue(auth.signInCalls.isEmpty())
+    }
+
+    // ---- An account that already exists gets its profile back ----
+
+    private val savedProfile = UserProfile(178f, 82f, 76f, FitnessGoal.BUILD_MUSCLE, TrainingPlace.GYM)
+    private var restoreCalls = 0
+
+    /** Signing in with a backup that holds a profile, like an account used on another phone. */
+    private fun withBackup(restore: suspend () -> RestoreResult) =
+        SignInViewModel(auth, profile, SavedStateHandle()) {
+            restoreCalls++
+            restore()
+        }
+
+    @Test
+    fun signingIn_bringsBackTheProfile_soSetupIsNotAskedAgain() = runTest {
+        val viewModel = withBackup {
+            profile.saveProfile(savedProfile)
+            RestoreResult.Success(BackupCounts(profile = true))
+        }
+        viewModel.fillValidForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        assertEquals(1, restoreCalls)
+        assertTrue(viewModel.uiState.value.isDone)
+        assertFalse(viewModel.uiState.value.needsSetup)
+        assertEquals(savedProfile, profile.savedProfile)
+    }
+
+    @Test
+    fun signingIn_withNothingBackedUp_stillAsksForSetup() = runTest {
+        val viewModel = withBackup { RestoreResult.NothingToRestore }
+        viewModel.fillValidForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.isDone)
+        assertTrue(viewModel.uiState.value.needsSetup)
+    }
+
+    @Test
+    fun whileTheBackupComesBack_itSaysSo_andWaits() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val viewModel = withBackup {
+            gate.await()
+            RestoreResult.NothingToRestore
+        }
+        viewModel.fillValidForm()
+
+        viewModel.submit()
+        runCurrent()
+
+        assertTrue(viewModel.uiState.value.isRestoring)
+        assertTrue(viewModel.uiState.value.isLoading)
+        assertFalse(viewModel.uiState.value.isDone)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isRestoring)
+        assertTrue(viewModel.uiState.value.isDone)
+    }
+
+    @Test
+    fun aBackupThatFails_stillSignsIn_andAsksForSetup() = runTest {
+        val viewModel = withBackup { throw java.io.IOException("offline") }
+        viewModel.fillValidForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.isDone)
+        assertTrue(viewModel.uiState.value.needsSetup)
+    }
+
+    @Test
+    fun aBackupThatNeverAnswers_isGivenUpOn_after15Seconds() = runTest {
+        val viewModel = withBackup { awaitCancellation() }
+        viewModel.fillValidForm()
+
+        viewModel.submit()
+        advanceTimeBy(14_000)
+        assertFalse(viewModel.uiState.value.isDone)
+        advanceTimeBy(1_001)
+
+        assertTrue(viewModel.uiState.value.isDone)
+        assertTrue(viewModel.uiState.value.needsSetup)
+    }
+
+    @Test
+    fun creatingAnAccount_doesNotLookForABackup() = runTest {
+        val viewModel = withBackup { RestoreResult.Success(BackupCounts()) }
+        viewModel.onToggleMode()
+        viewModel.fillValidForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        assertEquals(0, restoreCalls)
+        assertTrue(viewModel.uiState.value.needsSetup)
+    }
+
+    @Test
+    fun aPhoneWhereSetupWasDone_goesStraightToTheTabs() = runTest {
+        profile.saveProfile(savedProfile)
+        val viewModel = newViewModel()
+        viewModel.fillValidForm()
+
+        viewModel.submit()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.needsSetup)
+    }
+
+    @Test
+    fun skipping_onAPhoneWhereSetupWasDone_goesStraightToTheTabs() = runTest {
+        profile.saveProfile(savedProfile)
+        val viewModel = newViewModel()
+
+        viewModel.skip()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.isDone)
+        assertFalse(viewModel.uiState.value.needsSetup)
+    }
+
+    @Test
+    fun afterUsingTheAppWithoutAnAccount_signInSaysThePhonesWorkoutsGoToTheAccount() = runTest {
+        profile.skipSignIn()
+
+        val viewModel = newViewModel()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.usesPhoneData)
+    }
+
+    @Test
+    fun aFirstSignIn_saysNothingAboutThePhonesWorkouts() = runTest {
+        val viewModel = newViewModel()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.usesPhoneData)
     }
 }

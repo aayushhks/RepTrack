@@ -55,17 +55,20 @@ import edu.bu.reptrack.ui.theme.RepTrackTheme
 import edu.bu.reptrack.ui.components.readableWidth
 import java.util.Locale
 
-/** Connects the sign-in screen to its ViewModel and calls [onFinished] once the user is signed in or skipped. */
+/**
+ * Connects the sign-in screen to its ViewModel and calls [onFinished] once the user is signed in
+ * or skipped, saying whether goal setup is still needed.
+ */
 @Composable
 fun SignInRoute(
-    onFinished: () -> Unit,
+    onFinished: (needsSetup: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SignInViewModel = viewModel(factory = SignInViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.isDone) {
-        if (state.isDone) onFinished()
+        if (state.isDone) onFinished(state.needsSetup)
     }
 
     SignInScreen(
@@ -183,6 +186,15 @@ fun SignInScreen(
                 .testTag("field_password"),
         )
 
+        if (state.usesPhoneData) {
+            Text(
+                text = stringResource(R.string.sign_in_phone_data_note),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("phone_data_note"),
+            )
+        }
+
         state.authError?.let { error ->
             Text(
                 text = stringResource(error.messageRes()),
@@ -216,6 +228,18 @@ fun SignInScreen(
             } else {
                 Text(stringResource(if (creating) R.string.sign_in_create_button else R.string.sign_in_button))
             }
+        }
+
+        if (state.isRestoring) {
+            Text(
+                text = stringResource(R.string.sign_in_restoring),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("restoring_note"),
+            )
         }
 
         TextButton(

@@ -52,18 +52,28 @@ import edu.bu.reptrack.domain.profile.Gender
 import edu.bu.reptrack.domain.profile.StarterPlan
 import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.units.HeightUnit
+import edu.bu.reptrack.domain.units.UnitPrefs
+import edu.bu.reptrack.domain.units.Units
+import edu.bu.reptrack.domain.workout.WeekRings
 import edu.bu.reptrack.ui.units.bodyWeightErrorText
 import edu.bu.reptrack.ui.units.heightErrorText
+import edu.bu.reptrack.ui.units.weeklyDistanceErrorText
+import edu.bu.reptrack.ui.units.weeklyMinutesErrorText
 import edu.bu.reptrack.ui.components.labelRes
 import edu.bu.reptrack.ui.theme.RepTrackTheme
+import edu.bu.reptrack.ui.components.UnitsPicker
 import edu.bu.reptrack.ui.components.readableWidth
 import java.util.Locale
 
-/** Connects the setup screen to its ViewModel and calls [onFinished] once setup is saved or skipped. */
+/**
+ * Connects the setup screen to its ViewModel and calls [onFinished] once setup is saved or skipped.
+ * With [editing] it is the screen to change the saved stats from Profile, not the first setup.
+ */
 @Composable
 fun GoalSetupRoute(
     onFinished: () -> Unit,
     modifier: Modifier = Modifier,
+    editing: Boolean = false,
     viewModel: GoalSetupViewModel = viewModel(factory = GoalSetupViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -85,6 +95,10 @@ fun GoalSetupRoute(
         onStart = viewModel::save,
         onSkip = viewModel::skip,
         modifier = modifier,
+        onUnitsChange = viewModel::onUnitsChange,
+        onWeeklyMinutesChange = viewModel::onWeeklyMinutesChange,
+        onWeeklyDistanceChange = viewModel::onWeeklyDistanceChange,
+        editing = editing,
     )
 }
 
@@ -104,6 +118,12 @@ fun GoalSetupScreen(
     onStart: () -> Unit,
     onSkip: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The units picker: pounds or kg, feet or cm, miles or km. */
+    onUnitsChange: (UnitPrefs) -> Unit = {},
+    onWeeklyMinutesChange: (String) -> Unit = {},
+    onWeeklyDistanceChange: (String) -> Unit = {},
+    /** Opened from Profile to change the saved stats: a Save button, and no plan card or skip. */
+    editing: Boolean = false,
 ) {
     val focusManager = LocalFocusManager.current
 
@@ -119,16 +139,21 @@ fun GoalSetupScreen(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = stringResource(R.string.setup_title).uppercase(Locale.getDefault()),
+                text = stringResource(if (editing) R.string.edit_stats_title else R.string.setup_title)
+                    .uppercase(Locale.getDefault()),
                 style = MaterialTheme.typography.headlineLarge,
                 modifier = Modifier.semantics { heading() },
             )
             Text(
-                text = stringResource(R.string.setup_subtitle),
+                text = stringResource(if (editing) R.string.edit_stats_subtitle else R.string.setup_subtitle),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+
+        // Units come first, so the stats below are typed in the units the user wants.
+        SectionLabel(R.string.setup_units_label)
+        UnitsPicker(units = state.units, onChange = onUnitsChange)
 
         SectionLabel(R.string.setup_gender_label)
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -250,13 +275,57 @@ fun GoalSetupScreen(
             }
         }
 
-        PlanCard(plan = state.plan)
-
+        // Optional. Left empty, the rings on the Workouts tab use the defaults.
+        SectionLabel(R.string.setup_weekly_label)
         Text(
-            text = stringResource(R.string.setup_private_note),
+            text = stringResource(
+                R.string.setup_weekly_note,
+                WeekRings.MINUTES_GOAL.toString(),
+                Units.goalDistanceText(WeekRings.DISTANCE_GOAL_M, state.units.distance),
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("weekly_goals_note"),
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            NumberField(
+                value = state.weeklyMinutes,
+                onValueChange = onWeeklyMinutesChange,
+                label = R.string.setup_weekly_minutes,
+                unit = stringResource(R.string.unit_min),
+                error = state.weeklyMinutesError,
+                rangeError = weeklyMinutesErrorText(),
+                tag = "field_weekly_minutes",
+                imeAction = ImeAction.Next,
+                onImeAction = { focusManager.moveFocus(FocusDirection.Right) },
+                modifier = Modifier.weight(1f),
+                keyboardType = KeyboardType.Number,
+                placeholder = WeekRings.MINUTES_GOAL.toString(),
+            )
+            NumberField(
+                value = state.weeklyDistance,
+                onValueChange = onWeeklyDistanceChange,
+                label = R.string.setup_weekly_distance,
+                unit = state.units.distance.label,
+                error = state.weeklyDistanceError,
+                rangeError = weeklyDistanceErrorText(state.units.distance),
+                tag = "field_weekly_distance",
+                imeAction = ImeAction.Done,
+                onImeAction = { focusManager.clearFocus() },
+                modifier = Modifier.weight(1f),
+                placeholder = Units.goalDistanceNumber(WeekRings.DISTANCE_GOAL_M, state.units.distance),
+            )
+        }
+
+        if (!editing) {
+            PlanCard(plan = state.plan)
+
+            Text(
+                text = stringResource(R.string.setup_private_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
         Button(
             onClick = onStart,
@@ -265,13 +334,15 @@ fun GoalSetupScreen(
                 .fillMaxWidth()
                 .heightIn(min = 52.dp),
         ) {
-            Text(stringResource(R.string.setup_start))
+            Text(stringResource(if (editing) R.string.edit_stats_save else R.string.setup_start))
         }
-        TextButton(
-            onClick = onSkip,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-        ) {
-            Text(stringResource(R.string.setup_skip))
+        if (!editing) {
+            TextButton(
+                onClick = onSkip,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            ) {
+                Text(stringResource(R.string.setup_skip))
+            }
         }
     }
 }
@@ -288,6 +359,9 @@ private fun NumberField(
     imeAction: ImeAction,
     onImeAction: () -> Unit,
     modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Decimal,
+    /** Shown while the box is empty, like the default a weekly goal falls back to. */
+    placeholder: String? = null,
 ) {
     val errorText = when (error) {
         FieldError.NOT_A_NUMBER -> stringResource(R.string.error_not_number)
@@ -299,6 +373,11 @@ private fun NumberField(
         onValueChange = onValueChange,
         label = { Text(stringResource(label)) },
         suffix = { Text(unit) },
+        placeholder = if (placeholder != null) {
+            { Text(placeholder) }
+        } else {
+            null
+        },
         isError = errorText != null,
         supportingText = if (errorText != null) {
             { Text(errorText) }
@@ -306,7 +385,7 @@ private fun NumberField(
             null
         },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = imeAction),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
         keyboardActions = KeyboardActions(onAny = { onImeAction() }),
         modifier = modifier
             .fillMaxWidth()

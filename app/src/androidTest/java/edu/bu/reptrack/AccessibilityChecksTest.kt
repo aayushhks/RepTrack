@@ -43,6 +43,7 @@ import edu.bu.reptrack.domain.workout.PlanDayStatus
 import edu.bu.reptrack.domain.workout.SessionSummary
 import edu.bu.reptrack.domain.workout.StarterRoutines
 import edu.bu.reptrack.domain.workout.WeekActivity
+import edu.bu.reptrack.domain.workout.WeekRings
 import edu.bu.reptrack.domain.workout.WeekPlan
 import edu.bu.reptrack.domain.workout.UnfinishedWorkout
 import edu.bu.reptrack.domain.workout.WorkoutSession
@@ -73,6 +74,8 @@ import edu.bu.reptrack.ui.progress.WeekTotals
 import edu.bu.reptrack.ui.progress.summarizeWeights
 import edu.bu.reptrack.ui.run.RunDetailScreen
 import edu.bu.reptrack.ui.run.RunDetailUiState
+import edu.bu.reptrack.ui.run.RunInProgress
+import edu.bu.reptrack.ui.run.RunInProgressBar
 import edu.bu.reptrack.ui.run.RunScreen
 import edu.bu.reptrack.ui.run.RunUiState
 import edu.bu.reptrack.ui.run.story.RunStoryScreen
@@ -167,7 +170,9 @@ class AccessibilityChecksTest {
             place = TrainingPlace.GYM,
             plan = plan,
             routines = StarterRoutines.forPlan(plan.type),
-            week = WeekActivity.thisWeek(listOf(now - day), listOf(now), now, ZoneOffset.UTC),
+            // Every day planned, so the strip has done, missed and upcoming days to check.
+            week = WeekActivity.thisWeek(listOf(now - day), listOf(now), now, ZoneOffset.UTC, plannedDays = DayOfWeek.entries.toSet()),
+            rings = WeekRings(workouts = 1, workoutsGoal = 4, activeMinutes = 75, distanceM = 3_000.0),
             streakDays = 2,
             workoutsThisWeek = 1,
             goalProgress = 0.33f,
@@ -190,12 +195,13 @@ class AccessibilityChecksTest {
     }
 
     @Composable
-    private fun Workouts(state: WorkoutsUiState = workoutsState()) = WorkoutsScreen(
+    private fun Workouts(state: WorkoutsUiState = workoutsState(), runInProgress: RunInProgress? = null) = WorkoutsScreen(
         state = state,
         onPlaceSelected = {},
         onStartWorkout = {},
         onStartRun = {},
         onSetUpPlan = {},
+        runInProgress = runInProgress,
     )
 
     @Composable
@@ -238,6 +244,13 @@ class AccessibilityChecksTest {
 
     @Test
     fun workouts_withAnUnfinishedWorkout_largestFont() = check(fontScale = 2f) { Workouts(withUnfinished()) }
+
+    @Test
+    fun workouts_withARunStillRecording() = check { Workouts(runInProgress = RunInProgress(System.currentTimeMillis(), 1_240.0)) }
+
+    @Test
+    fun workouts_withARunStillRecording_largestFont() =
+        check(fontScale = 2f) { Workouts(runInProgress = RunInProgress(System.currentTimeMillis(), 1_240.0)) }
 
     // ---- Progress ----
 
@@ -331,6 +344,13 @@ class AccessibilityChecksTest {
             onOpenSettings = {},
         )
     }
+
+    @Test
+    fun runInProgressBar() = check { RunInProgressBar(run = RunInProgress(System.currentTimeMillis(), 1_240.0), onOpen = {}) }
+
+    @Test
+    fun runInProgressBar_largestFont() =
+        check(fontScale = 2f) { RunInProgressBar(run = RunInProgress(System.currentTimeMillis(), 1_240.0), onOpen = {}) }
 
     @Test
     fun run_permissionDenied() = check {
@@ -665,6 +685,30 @@ class AccessibilityChecksTest {
     @Test
     fun goalSetup() = check {
         GoalSetupScreen(
+            state = GoalSetupUiState(
+                height = "178",
+                weight = "82",
+                goalWeight = "76",
+                gender = Gender.FEMALE,
+                weeklyMinutes = "200",
+                canSave = true,
+            ),
+            onHeightChange = {},
+            onHeightFeetChange = {},
+            onHeightInchesChange = {},
+            onWeightChange = {},
+            onGoalWeightChange = {},
+            onGoalSelected = {},
+            onPlaceSelected = {},
+            onGenderSelected = {},
+            onStart = {},
+            onSkip = {},
+        )
+    }
+
+    @Test
+    fun editStats() = check {
+        GoalSetupScreen(
             state = GoalSetupUiState(height = "178", weight = "82", goalWeight = "76", gender = Gender.FEMALE, canSave = true),
             onHeightChange = {},
             onHeightFeetChange = {},
@@ -676,6 +720,7 @@ class AccessibilityChecksTest {
             onGenderSelected = {},
             onStart = {},
             onSkip = {},
+            editing = true,
         )
     }
 }

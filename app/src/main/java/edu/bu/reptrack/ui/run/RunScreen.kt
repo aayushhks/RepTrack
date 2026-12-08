@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -102,8 +101,6 @@ fun RunRoute(
         viewModel.onPermissionResult(granted = precise || approximate, approximateOnly = !precise && approximate)
     }
 
-    BackHandler(enabled = state.outcome == null) { viewModel.requestLeave() }
-
     LaunchedEffect(state.outcome) {
         when (state.outcome) {
             RunOutcome.SAVED -> onFinished(state.savedRunId)
@@ -119,24 +116,27 @@ fun RunRoute(
             if (missing.isEmpty()) viewModel.start() else permissionLauncher.launch(missing.toTypedArray())
         },
         onFinish = viewModel::finish,
-        onClose = viewModel::requestLeave,
+        // Back or the arrow only leaves the screen. A run keeps recording, and the bar at the
+        // bottom of the app goes back to it. Only Discard throws it away.
+        onClose = onLeave,
+        onDiscard = viewModel::requestDiscard,
         onOpenSettings = { context.openAppSettings() },
         modifier = modifier,
     )
 
-    if (state.showLeaveDialog) {
+    if (state.showDiscardDialog) {
         AlertDialog(
-            onDismissRequest = viewModel::dismissLeave,
-            title = { Text(stringResource(R.string.run_leave_title)) },
-            text = { Text(stringResource(R.string.run_leave_message)) },
+            onDismissRequest = viewModel::dismissDiscard,
+            title = { Text(stringResource(R.string.run_discard_title)) },
+            text = { Text(stringResource(R.string.run_discard_message)) },
             confirmButton = {
-                TextButton(onClick = viewModel::discard, modifier = Modifier.testTag("run_leave_discard")) {
-                    Text(stringResource(R.string.run_leave_discard), color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = viewModel::discard, modifier = Modifier.testTag("run_discard_confirm")) {
+                    Text(stringResource(R.string.run_discard_confirm), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = viewModel::dismissLeave) {
-                    Text(stringResource(R.string.run_leave_keep))
+                TextButton(onClick = viewModel::dismissDiscard) {
+                    Text(stringResource(R.string.run_discard_keep))
                 }
             },
         )
@@ -156,6 +156,8 @@ fun RunScreen(
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Discard was tapped during a run. */
+    onDiscard: () -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -178,8 +180,11 @@ fun RunScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onClose, modifier = Modifier.testTag("run_close")) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_close),
-                                contentDescription = stringResource(R.string.run_close),
+                                painter = painterResource(R.drawable.ic_arrow_back),
+                                // During a run, TalkBack says that leaving does not stop it.
+                                contentDescription = stringResource(
+                                    if (state.isRunning) R.string.run_close_keeps_going else R.string.run_close,
+                                ),
                                 tint = Ink,
                             )
                         }
@@ -275,14 +280,14 @@ fun RunScreen(
                             .testTag("run_save_error"),
                     )
                 }
-                Buttons(state = state, onStart = onStart, onFinish = onFinish, onClose = onClose)
+                Buttons(state = state, onStart = onStart, onFinish = onFinish, onDiscard = onDiscard)
             }
         }
     }
 }
 
 @Composable
-private fun Buttons(state: RunUiState, onStart: () -> Unit, onFinish: () -> Unit, onClose: () -> Unit) {
+private fun Buttons(state: RunUiState, onStart: () -> Unit, onFinish: () -> Unit, onDiscard: () -> Unit) {
     val limeButton = ButtonDefaults.buttonColors(
         containerColor = Lime,
         contentColor = Ink,
@@ -307,7 +312,7 @@ private fun Buttons(state: RunUiState, onStart: () -> Unit, onFinish: () -> Unit
         state.isRunning -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
-                    onClick = onClose,
+                    onClick = onDiscard,
                     border = BorderStroke(1.dp, Chalk.copy(alpha = 0.3f)),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Chalk),
                     modifier = Modifier

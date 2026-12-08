@@ -16,6 +16,9 @@ interface BackupOwner {
     val uid: Flow<String?>
 
     suspend fun set(uid: String)
+
+    /** Forgets the owner, once the phone's data is cleared, so the next account can claim it. */
+    suspend fun clear()
 }
 
 class DataStoreBackupOwner(private val dataStore: DataStore<Preferences>) : BackupOwner {
@@ -25,5 +28,9 @@ class DataStoreBackupOwner(private val dataStore: DataStore<Preferences>) : Back
 
     override suspend fun set(uid: String) {
         dataStore.edit { it[key] = uid }
+    }
+
+    override suspend fun clear() {
+        dataStore.edit { it.remove(key) }
     }
 }

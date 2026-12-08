@@ -60,6 +60,13 @@ class FakeBackupRepository : BackupRepository {
         gate?.await()
         return nextRestore
     }
+
+    @Volatile
+    var clearCalls = 0
+
+    override suspend fun clearPhone() {
+        clearCalls++
+    }
 }
 
 /** In-memory [LocalBackupStore]: [snapshot] is what is "on the phone". */
@@ -76,6 +83,13 @@ class FakeLocalBackupStore(var snapshot: BackupSnapshot = BackupSnapshot()) : Lo
     }
 
     override fun changes(): Flow<Unit> = changeFlow.map { }
+
+    var cleared = false
+
+    override suspend fun clear() {
+        snapshot = BackupSnapshot()
+        cleared = true
+    }
 
     fun notifyChange() {
         changeFlow.value++
@@ -121,6 +135,10 @@ class FakeBackupOwner(initial: String? = null) : BackupOwner {
 
     override suspend fun set(uid: String) {
         owner.value = uid
+    }
+
+    override suspend fun clear() {
+        owner.value = null
     }
 }
 

@@ -21,9 +21,12 @@ import edu.bu.reptrack.domain.workout.StarterRoutines
 import edu.bu.reptrack.domain.workout.SuggestedRoutines
 import edu.bu.reptrack.domain.workout.UnfinishedWorkout
 import edu.bu.reptrack.domain.workout.WeekActivity
+import edu.bu.reptrack.domain.workout.WeekRings
 import edu.bu.reptrack.domain.workout.WorkoutSession
 import edu.bu.reptrack.domain.workout.WorkoutTemplate
+import edu.bu.reptrack.ui.run.RunInProgress
 import edu.bu.reptrack.ui.theme.RepTrackTheme
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
@@ -51,7 +54,7 @@ class WorkoutsScreenTest {
     private var resumed: UnfinishedWorkout? = null
     private var savedUnfinished = false
 
-    private fun show(state: WorkoutsUiState) {
+    private fun show(state: WorkoutsUiState, runInProgress: RunInProgress? = null) {
         composeRule.setContent {
             RepTrackTheme {
                 WorkoutsScreen(
@@ -67,18 +70,31 @@ class WorkoutsScreenTest {
                     onCreatedRoutineOpened = { createdOpened = true },
                     onResumeWorkout = { resumed = it },
                     onSaveUnfinished = { savedUnfinished = true },
+                    runInProgress = runInProgress,
                 )
             }
         }
     }
 
     @Test
-    fun emptyWorkout_startsTheFreeWorkout() {
+    fun routines_overFive_areFolded_andShowAllOpensThem() {
+        val many = (1..7).map { WorkoutTemplate("r$it", "Routine $it", listOf("Squat")) }
+        show(stateFor(null).copy(routines = many))
+
+        composeRule.onNodeWithTag("open_r5").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("open_r6").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("routines_toggle").performScrollTo().performClick()
+
+        composeRule.onNodeWithTag("open_r7").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun theEmptyWorkoutButton_isGone_newWorkoutIsTheWayToStart() {
         show(stateFor(null))
 
-        composeRule.onNodeWithTag("start_free").performScrollTo().performClick()
-
-        assertEquals("free", startedRoutine)
+        composeRule.onNodeWithTag("start_free").assertDoesNotExist()
+        composeRule.onNodeWithText("New workout").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -180,6 +196,23 @@ class WorkoutsScreenTest {
     }
 
     @Test
+    fun aRunStillRecording_saysSo_andOpensItInsteadOfStartingOne() {
+        show(
+            stateFor(UserProfile(178f, 82f, 76f, FitnessGoal.BUILD_MUSCLE, TrainingPlace.GYM)),
+            runInProgress = RunInProgress(startedAt = System.currentTimeMillis(), distanceM = 1_240.0),
+        )
+
+        composeRule.onNodeWithText("Walk or run in progress").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1.24 km so far", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("open_run").performScrollTo().assertIsDisplayed().assertTextEquals("Open")
+        // No second Start button for a run while one is on.
+        composeRule.onNodeWithTag("start_run").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("open_run").performClick()
+        assertTrue(runStarted)
+    }
+
+    @Test
     fun streakAndWeek_areShown_andReadAsOneSentence() {
         val now = LocalDate.parse("2026-11-18").atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
         val day = 24 * 60 * 60_000L
@@ -192,6 +225,43 @@ class WorkoutsScreenTest {
         composeRule.onNodeWithTag("streak").assertContentDescriptionEquals("2 days in a row")
         composeRule.onNodeWithTag("week_strip").assertContentDescriptionEquals("This week: 1 workout and 1 walk or run")
         composeRule.onNode(hasContentDescription("33 percent of the way to your goal weight")).assertIsDisplayed()
+    }
+
+    @Test
+    fun weekRings_showEachGoal_andReadAsOneSentence() {
+        // The card shows with the week, as it always does once the tab has loaded.
+        val week = WeekActivity.thisWeek(emptyList(), emptyList(), System.currentTimeMillis(), ZoneOffset.UTC)
+        show(
+            stateFor(UserProfile(178f, 82f, 76f, FitnessGoal.BUILD_MUSCLE, TrainingPlace.GYM))
+                .copy(week = week, rings = WeekRings(workouts = 2, workoutsGoal = 4, activeMinutes = 95, distanceM = 4_200.0)),
+        )
+
+        composeRule.onNodeWithTag("week_rings")
+            .assertContentDescriptionEquals("This week: 2 of 4 workouts, 95 of 150 active minutes, 4.2 of 10.0 km walked or run")
+        composeRule.onNodeWithTag("ring_workouts").assertContentDescriptionEquals("Workouts: 2 of 4")
+        composeRule.onNodeWithTag("ring_minutes").assertContentDescriptionEquals("Active minutes: 95 of 150")
+        composeRule.onNodeWithTag("ring_distance").assertContentDescriptionEquals("km walked or run: 4.2 of 10.0")
+    }
+
+    @Test
+    fun aPlannedDayThatWentByEmpty_showsACross_andIsReadOut() {
+        val now = LocalDate.parse("2026-11-18").atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val day = 24 * 60 * 60_000L
+        val week = WeekActivity.thisWeek(
+            workoutTimes = listOf(now - 2 * day),
+            runTimes = emptyList(),
+            nowMillis = now,
+            zone = ZoneOffset.UTC,
+            plannedDays = setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY),
+        )
+        show(stateFor(UserProfile(178f, 82f, 76f, FitnessGoal.BUILD_MUSCLE, TrainingPlace.GYM)).copy(week = week))
+
+        composeRule.onNodeWithTag("day_monday_done", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("day_tuesday_missed", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("day_wednesday_due", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("day_friday_planned", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("week_strip")
+            .assertContentDescriptionEquals("This week: 1 workout and 0 walks or runs, 1 planned day missed")
     }
 
     @Test

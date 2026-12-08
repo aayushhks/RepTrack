@@ -20,4 +20,8 @@ data class UserProfile(
     val goal: FitnessGoal,
     val place: TrainingPlace,
     val gender: Gender? = null,
+    /** Active minutes a week the user aims for. Null means the default, 150. */
+    val weeklyMinutesGoal: Int? = null,
+    /** Meters walked or run a week the user aims for. Null means the default, about 10 km. */
+    val weeklyDistanceGoalM: Double? = null,
 )

@@ -1,6 +1,7 @@
 package edu.bu.reptrack.ui.plan
 
 import androidx.lifecycle.SavedStateHandle
+import edu.bu.reptrack.data.plan.NewRoutine
 import edu.bu.reptrack.domain.exercise.Exercise
 import edu.bu.reptrack.testing.FakeExerciseRepository
 import edu.bu.reptrack.testing.FakePlanRepository
@@ -45,6 +46,39 @@ class RoutineViewModelTest {
         assertNull(state.exercises[1].match)
         assertFalse(state.isEdited)
         assertFalse(state.catalogEmpty)
+    }
+
+    @Test
+    fun builtInRoutine_cannotBeDeleted() = runTest {
+        val viewModel = open()
+
+        viewModel.delete()
+
+        assertFalse(viewModel.uiState.value.canDelete)
+        assertFalse(viewModel.uiState.value.deleted)
+    }
+
+    @Test
+    fun ownRoutine_canBeDeleted_whenThePlanHasAnother() = runTest {
+        val ids = plan.startCustomPlan(listOf(NewRoutine("Push", listOf("Bench press")), NewRoutine("Pull", listOf("Barbell row"))), emptyMap())
+        val viewModel = open(ids[0])
+
+        assertTrue(viewModel.uiState.value.canDelete)
+        viewModel.delete()
+
+        assertTrue(viewModel.uiState.value.deleted)
+        assertEquals(listOf(ids[1]), plan.ownRoutines.value.map { it.first })
+    }
+
+    @Test
+    fun theLastOwnRoutine_cannotBeDeleted() = runTest {
+        val ids = plan.startCustomPlan(listOf(NewRoutine("Push", listOf("Bench press"))), emptyMap())
+        val viewModel = open(ids[0])
+
+        viewModel.delete()
+
+        assertFalse(viewModel.uiState.value.canDelete)
+        assertFalse(viewModel.uiState.value.deleted)
     }
 
     @Test

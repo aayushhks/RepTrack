@@ -12,6 +12,9 @@ import edu.bu.reptrack.data.plan.NewRoutine
 import edu.bu.reptrack.data.plan.PlanRepository
 import edu.bu.reptrack.data.plan.addToOwnPlan
 import edu.bu.reptrack.data.profile.ProfileRepository
+import edu.bu.reptrack.data.run.ActiveRun
+import edu.bu.reptrack.ui.run.RunInProgress
+import edu.bu.reptrack.ui.run.inProgress
 import edu.bu.reptrack.data.run.RunRepository
 import edu.bu.reptrack.data.weight.WeightRepository
 import edu.bu.reptrack.data.workout.WorkoutRepository
@@ -34,6 +37,7 @@ import edu.bu.reptrack.domain.workout.SuggestedRoutines
 import edu.bu.reptrack.domain.workout.UnfinishedWorkout
 import edu.bu.reptrack.domain.workout.WeekActivity
 import edu.bu.reptrack.domain.workout.WeekPlan
+import edu.bu.reptrack.domain.workout.WeekRings
 import edu.bu.reptrack.domain.workout.WorkoutTemplate
 import edu.bu.reptrack.domain.workout.startOfWeekMillis
 import java.time.DayOfWeek
@@ -58,8 +62,10 @@ data class WorkoutsUiState(
     val routines: List<WorkoutTemplate> = StarterRoutines.forPlan(plan.type),
     /** The plan's routine to do next, shown big at the top. */
     val nextRoutine: WorkoutTemplate? = routines.firstOrNull(),
-    /** Monday to Sunday, with what was done on each day. */
+    /** Monday to Sunday, with what was done on each day and which were planned. */
     val week: List<DayActivity> = emptyList(),
+    /** This week's workouts, active minutes and distance, each against its goal. */
+    val rings: WeekRings = WeekRings(workouts = 0, workoutsGoal = 3, activeMinutes = 0, distanceM = 0.0),
     /** Days in a row with a workout or a run. */
     val streakDays: Int = 0,
     val workoutsThisWeek: Int = 0,
@@ -98,7 +104,15 @@ class WorkoutsViewModel(
     private val planRepository: PlanRepository,
     private val now: () -> Long = System::currentTimeMillis,
     private val zone: ZoneId = ZoneId.systemDefault(),
+    activeRun: StateFlow<ActiveRun?> = MutableStateFlow(null),
 ) : ViewModel() {
+
+    /**
+     * The walk or run being recorded, if any, so the tab offers to go back to it instead of
+     * starting one. It keeps recording after the app is closed, so it is still there when the app
+     * opens again. Kept apart from [uiState], so GPS updates do not rebuild the tab.
+     */
+    val runInProgress: StateFlow<RunInProgress?> = activeRun.inProgress(viewModelScope)
 
     private val chosenPlace = savedState.getStateFlow<String?>(KEY_PLACE, null)
 
@@ -169,7 +183,24 @@ class WorkoutsViewModel(
             plan = snapshot.plan,
             routines = if (hasPlan) snapshot.routines else emptyList(),
             nextRoutine = if (hasPlan) snapshot.next else null,
-            week = WeekActivity.thisWeek(workoutTimes, runTimes, now(), zone),
+            // Planned days only count with a plan: without one, no day can be missed.
+            week = WeekActivity.thisWeek(
+                workoutTimes,
+                runTimes,
+                now(),
+                zone,
+                plannedDays = if (hasPlan) snapshot.trainingDays else emptySet(),
+            ),
+            // The weekly goals the user set at setup, or the defaults when they left them empty.
+            rings = WeekRings.thisWeek(
+                history,
+                runList,
+                snapshot.trainingDays.size,
+                now(),
+                zone,
+                minutesGoal = profile?.weeklyMinutesGoal ?: WeekRings.MINUTES_GOAL,
+                distanceGoalM = profile?.weeklyDistanceGoalM ?: WeekRings.DISTANCE_GOAL_M,
+            ),
             streakDays = WeekActivity.streakDays(workoutTimes + runTimes, now(), zone),
             workoutsThisWeek = workoutTimes.count { it >= startOfWeekMillis(now(), zone) },
             goalProgress = goalProgress,
@@ -262,6 +293,7 @@ class WorkoutsViewModel(
                     runs = app.container.runRepository,
                     weights = app.container.weightRepository,
                     planRepository = app.container.planRepository,
+                    activeRun = app.container.runRecorder.active,
                 )
             }
         }

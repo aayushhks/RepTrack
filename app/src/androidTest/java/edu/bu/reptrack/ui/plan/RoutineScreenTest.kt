@@ -15,6 +15,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import edu.bu.reptrack.domain.exercise.Exercise
 import edu.bu.reptrack.ui.theme.RepTrackTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -37,6 +38,7 @@ class RoutineScreenTest {
     private var weightEdited: Int? = null
     private var typedWeight: String? = null
     private var weightSaved = false
+    private var deleted = false
 
     private val bench = Exercise(73, "Bench Press", "", "Chest", listOf("Chest", "Triceps"), listOf("Barbell"), null)
 
@@ -62,6 +64,7 @@ class RoutineScreenTest {
                     onEditWeight = { weightEdited = it },
                     onWeightInput = { typedWeight = it },
                     onSaveWeight = { weightSaved = true },
+                    onDelete = { deleted = true },
                 )
             }
         }
@@ -79,6 +82,26 @@ class RoutineScreenTest {
         composeRule.onNodeWithTag("routine_set_weight_2").performClick()
 
         assertEquals(1, weightEdited)
+    }
+
+    @Test
+    fun ownWorkout_canBeDeleted_afterConfirming() {
+        show(state().copy(canDelete = true))
+
+        composeRule.onNodeWithTag("routine_menu").performClick()
+        composeRule.onNodeWithTag("routine_delete").performClick()
+        assertFalse(deleted)
+
+        composeRule.onNodeWithTag("routine_delete_confirm").performClick()
+
+        assertTrue(deleted)
+    }
+
+    @Test
+    fun aBuiltInWorkout_hasNoDelete() {
+        show(state())
+
+        composeRule.onNodeWithTag("routine_menu").assertDoesNotExist()
     }
 
     @Test

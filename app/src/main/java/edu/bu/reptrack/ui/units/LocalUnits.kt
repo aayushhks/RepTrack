@@ -7,6 +7,7 @@ import androidx.compose.ui.res.stringResource
 import edu.bu.reptrack.R
 import edu.bu.reptrack.domain.profile.formatKg
 import edu.bu.reptrack.domain.run.RunFormat
+import edu.bu.reptrack.domain.units.DistanceUnit
 import edu.bu.reptrack.domain.units.HeightUnit
 import edu.bu.reptrack.domain.units.UnitPrefs
 import edu.bu.reptrack.domain.units.Units
@@ -46,6 +47,25 @@ fun bodyWeightErrorText(unit: WeightUnit = LocalUnits.current.weight): String {
     val range = Units.bodyWeightRange(unit)
     return stringResource(R.string.error_weight_range, formatKg(range.start), formatKg(range.endInclusive), unit.label)
 }
+
+/** "Enter 1 to 300 mi, or leave it empty", for the weekly distance goal in the unit shown. */
+@Composable
+fun weeklyDistanceErrorText(unit: DistanceUnit = LocalUnits.current.distance): String {
+    val range = Units.weeklyDistanceRange(unit)
+    return stringResource(R.string.error_weekly_distance_range, formatKg(range.start), formatKg(range.endInclusive), unit.label)
+}
+
+/** "Enter 10 to 2000 minutes, or leave it empty". */
+@Composable
+fun weeklyMinutesErrorText(): String {
+    val range = Units.WEEKLY_MINUTES_RANGE
+    return stringResource(R.string.error_weekly_minutes_range, formatKg(range.start), formatKg(range.endInclusive))
+}
+
+/** "6.2 mi" or "10 km", from a distance goal stored in meters. */
+@Composable
+@ReadOnlyComposable
+fun goalDistanceText(meters: Double): String = LocalUnits.current.let { Units.goalDistanceText(meters, it.distance) }
 
 /** "Enter a height between 100 and 250 cm", or the same in feet and inches. */
 @Composable

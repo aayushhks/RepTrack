@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -61,6 +62,10 @@ data class RoutineUiState(
     val saveFailed: Boolean = false,
     /** Set while the dialog for an exercise's planned weight is open. */
     val editingWeight: WeightEditUi? = null,
+    /** This is one of the user's own routines and the plan has another, so it can be deleted. */
+    val canDelete: Boolean = false,
+    /** The routine was deleted, so the screen goes back. */
+    val deleted: Boolean = false,
 ) {
     /** A routine keeps at least one exercise. */
     val canRemove: Boolean get() = exercises.size > 1
@@ -87,7 +92,11 @@ class RoutineViewModel(
 
     val routineId: String = savedState.get<String>(Routes.ARG_ROUTINE_ID).orEmpty()
 
-    private data class Local(val saveFailed: Boolean = false, val editingWeight: WeightEditUi? = null)
+    private data class Local(
+        val saveFailed: Boolean = false,
+        val editingWeight: WeightEditUi? = null,
+        val deleted: Boolean = false,
+    )
 
     private val local = MutableStateFlow(Local())
 
@@ -101,7 +110,9 @@ class RoutineViewModel(
         targets,
         local,
     ) { edits, custom, exercises, planned, mine ->
-        val routine = findRoutine(routineId, edits, custom) ?: return@combine RoutineUiState(isLoading = false, notFound = true)
+        // Once deleted, the routine is gone: [deleted] still has to come through so the screen goes back.
+        val routine = findRoutine(routineId, edits, custom)
+            ?: return@combine RoutineUiState(isLoading = false, notFound = true, deleted = mine.deleted)
         val routineTargets = planned[routineId].orEmpty()
         RoutineUiState(
             isLoading = false,
@@ -112,6 +123,8 @@ class RoutineViewModel(
             catalogEmpty = exercises.isEmpty(),
             saveFailed = mine.saveFailed,
             editingWeight = mine.editingWeight,
+            canDelete = custom.routines.any { it.id == routineId } && custom.routines.size > 1,
+            deleted = mine.deleted,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -128,6 +141,17 @@ class RoutineViewModel(
     /** Saves the order the user dragged the exercises into. Ignored unless it holds exactly the same exercises. */
     fun reorder(names: List<String>) = change { current ->
         if (names.size == current.size && names.toSet() == current.toSet()) names else current
+    }
+
+    /** Deletes this routine from the user's own plan; its days become days off. The last routine can not be deleted. */
+    fun delete() {
+        if (!uiState.value.canDelete) return
+        save {
+            val custom = planRepository.observeCustomPlan().first()
+            val remaining = custom.routines.map { it.id } - routineId
+            planRepository.deleteRoutine(routineId, CustomPlan.scheduleAfterDelete(custom.schedule, routineId, remaining))
+            local.update { it.copy(deleted = true) }
+        }
     }
 
     /** Back to the built-in exercises. */

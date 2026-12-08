@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,14 +59,14 @@ import edu.bu.reptrack.data.auth.AuthUser
 import edu.bu.reptrack.domain.profile.FitnessGoal
 import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.profile.UserProfile
+import edu.bu.reptrack.ui.units.goalDistanceText
 import edu.bu.reptrack.ui.units.heightText
 import edu.bu.reptrack.ui.units.weightText
 import edu.bu.reptrack.domain.settings.ThemeMode
-import edu.bu.reptrack.domain.units.DistanceUnit
-import edu.bu.reptrack.domain.units.HeightUnit
 import edu.bu.reptrack.domain.units.UnitPrefs
-import edu.bu.reptrack.domain.units.WeightUnit
+import edu.bu.reptrack.domain.workout.WeekRings
 import edu.bu.reptrack.ui.components.Overline
+import edu.bu.reptrack.ui.components.UnitsPicker
 import edu.bu.reptrack.ui.components.readableWidth
 import edu.bu.reptrack.ui.components.labelRes
 import edu.bu.reptrack.ui.progress.formatWorkoutDate
@@ -109,6 +107,24 @@ fun ProfileRoute(
         onOpenAppSettings = { openAppSettings(context) },
         modifier = modifier,
     )
+
+    if (state.showNotBackedUpDialog) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissNotBackedUp,
+            title = { Text(stringResource(R.string.profile_not_backed_up_title)) },
+            text = { Text(stringResource(R.string.profile_not_backed_up_message)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::signOutWithoutBackup, modifier = Modifier.testTag("sign_out_anyway")) {
+                    Text(stringResource(R.string.profile_sign_out_anyway), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissNotBackedUp, modifier = Modifier.testTag("stay_signed_in")) {
+                    Text(stringResource(R.string.profile_stay_signed_in))
+                }
+            },
+        )
+    }
 
     if (state.showSignOutDialog) {
         AlertDialog(
@@ -184,12 +200,14 @@ fun ProfileScreen(
         if (state.user != null) {
             OutlinedButton(
                 onClick = onSignOut,
+                // Waits while the backup before signing out runs.
+                enabled = !state.signingOut,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("sign_out_button"),
             ) {
-                Text(stringResource(R.string.profile_sign_out))
+                Text(stringResource(if (state.signingOut) R.string.profile_signing_out else R.string.profile_sign_out))
             }
         } else {
             Button(
@@ -354,89 +372,6 @@ private fun formatBackupTime(millis: Long): String =
         .withLocale(Locale.getDefault())
         .format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
 
-/** Weight, height and distance units side by side (they wrap on a narrow screen or a big font). Saved right away. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun UnitsPicker(units: UnitPrefs, onChange: (UnitPrefs) -> Unit) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.testTag("units_picker"),
-    ) {
-        UnitRow(
-            label = R.string.profile_units_weight,
-            tag = "units_weight",
-            options = listOf(
-                WeightUnit.KG to R.string.profile_unit_kg,
-                WeightUnit.LB to R.string.profile_unit_lb,
-            ),
-            selected = units.weight,
-            onSelect = { onChange(units.copy(weight = it)) },
-        )
-        UnitRow(
-            label = R.string.profile_units_height,
-            tag = "units_height",
-            options = listOf(
-                HeightUnit.CM to R.string.profile_unit_cm,
-                HeightUnit.FT_IN to R.string.profile_unit_ft_in,
-            ),
-            selected = units.height,
-            onSelect = { onChange(units.copy(height = it)) },
-        )
-        UnitRow(
-            label = R.string.profile_units_distance,
-            tag = "units_distance",
-            options = listOf(
-                DistanceUnit.KM to R.string.profile_unit_km,
-                DistanceUnit.MI to R.string.profile_unit_mi,
-            ),
-            selected = units.distance,
-            onSelect = { onChange(units.copy(distance = it)) },
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun <T> UnitRow(
-    @StringRes label: Int,
-    tag: String,
-    options: List<Pair<T, Int>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = stringResource(label),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        SingleChoiceSegmentedButtonRow {
-            options.forEachIndexed { index, (value, text) ->
-                SegmentedButton(
-                    selected = selected == value,
-                    onClick = { onSelect(value) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-                    colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        activeBorderColor = MaterialTheme.colorScheme.primaryContainer,
-                        inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
-                    icon = {},
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("${tag}_${index}"),
-                ) {
-                    Text(stringResource(text))
-                }
-            }
-        }
-    }
-}
-
 /** Dark, light, or follow the phone. Dark is the default look of the app. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -534,6 +469,12 @@ private fun StatsCard(profile: UserProfile?, onEditStats: () -> Unit) {
         StatRow(R.string.profile_goal, stringResource(profile.goal.labelRes()))
         StatRow(R.string.workouts_place_label, stringResource(profile.place.labelRes()))
         profile.gender?.let { StatRow(R.string.setup_gender_label, stringResource(it.labelRes())) }
+        // The weekly goals the rings use: the user's own, or the defaults when they left them empty.
+        StatRow(
+            R.string.setup_weekly_minutes,
+            stringResource(R.string.profile_value_min, profile.weeklyMinutesGoal ?: WeekRings.MINUTES_GOAL),
+        )
+        StatRow(R.string.setup_weekly_distance, goalDistanceText(profile.weeklyDistanceGoalM ?: WeekRings.DISTANCE_GOAL_M))
         FilledTonalButton(
             onClick = onEditStats,
             modifier = Modifier

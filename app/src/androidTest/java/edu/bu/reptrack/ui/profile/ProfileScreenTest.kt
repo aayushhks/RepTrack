@@ -137,6 +137,23 @@ class ProfileScreenTest {
     }
 
     @Test
+    fun stats_showTheWeeklyGoals_orTheDefaultsWhenLeftEmpty() {
+        show(ProfileUiState(isLoading = false, user = AuthUser("u1", "aayush@bu.edu"), profile = stats))
+
+        composeRule.onNodeWithText("150 min").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("10 km").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun stats_showTheUsersOwnWeeklyGoals() {
+        val withGoals = stats.copy(weeklyMinutesGoal = 200, weeklyDistanceGoalM = 12_500.0)
+        show(ProfileUiState(isLoading = false, user = AuthUser("u1", "aayush@bu.edu"), profile = withGoals))
+
+        composeRule.onNodeWithText("200 min").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("12.5 km").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun thisWeek_withNoWorkouts_saysSo() {
         show(ProfileUiState(isLoading = false, user = AuthUser("u1", "aayush@bu.edu"), profile = stats))
 
@@ -152,6 +169,16 @@ class ProfileScreenTest {
 
         assertTrue(editClicked)
         assertTrue(signOutClicked)
+    }
+
+    @Test
+    fun whileBackingUpToSignOut_theButtonSaysSo_andWaits() {
+        show(ProfileUiState(isLoading = false, user = AuthUser("u1", "aayush@bu.edu"), profile = stats, signingOut = true))
+
+        composeRule.onNodeWithTag("sign_out_button")
+            .performScrollTo()
+            .assertIsNotEnabled()
+            .assertTextEquals("Backing up, then signing out…")
     }
 
     @Test

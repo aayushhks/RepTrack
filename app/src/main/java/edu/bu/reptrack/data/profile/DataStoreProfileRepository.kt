@@ -4,9 +4,11 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import edu.bu.reptrack.domain.profile.FitnessGoal
@@ -14,10 +16,7 @@ import edu.bu.reptrack.domain.profile.Gender
 import edu.bu.reptrack.domain.profile.TrainingPlace
 import edu.bu.reptrack.domain.profile.UserProfile
 import edu.bu.reptrack.domain.settings.ThemeMode
-import edu.bu.reptrack.domain.units.DistanceUnit
-import edu.bu.reptrack.domain.units.HeightUnit
 import edu.bu.reptrack.domain.units.UnitPrefs
-import edu.bu.reptrack.domain.units.WeightUnit
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -39,6 +38,8 @@ class DataStoreProfileRepository(
         val GOAL = stringPreferencesKey("goal")
         val PLACE = stringPreferencesKey("place")
         val GENDER = stringPreferencesKey("gender")
+        val WEEKLY_MINUTES = intPreferencesKey("weekly_minutes")
+        val WEEKLY_DISTANCE_M = doublePreferencesKey("weekly_distance_m")
         val SETUP_DONE = booleanPreferencesKey("setup_done")
         val SKIPPED_SIGN_IN = booleanPreferencesKey("skipped_sign_in")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -58,11 +59,12 @@ class DataStoreProfileRepository(
 
     override val themeMode: Flow<ThemeMode> = safeData.map { enumOrDefault(it[Keys.THEME_MODE], ThemeMode.DARK) }
 
+    // Pounds, feet and inches and miles until the user picks, at setup or in Profile.
     override val units: Flow<UnitPrefs> = safeData.map {
         UnitPrefs(
-            weight = enumOrDefault(it[Keys.WEIGHT_UNIT], WeightUnit.KG),
-            height = enumOrDefault(it[Keys.HEIGHT_UNIT], HeightUnit.CM),
-            distance = enumOrDefault(it[Keys.DISTANCE_UNIT], DistanceUnit.KM),
+            weight = enumOrDefault(it[Keys.WEIGHT_UNIT], UnitPrefs.US.weight),
+            height = enumOrDefault(it[Keys.HEIGHT_UNIT], UnitPrefs.US.height),
+            distance = enumOrDefault(it[Keys.DISTANCE_UNIT], UnitPrefs.US.distance),
         )
     }.distinctUntilChanged()
 
@@ -85,6 +87,8 @@ class DataStoreProfileRepository(
             goal = enumOrDefault(prefs[Keys.GOAL], FitnessGoal.STAY_FIT),
             place = enumOrDefault(prefs[Keys.PLACE], TrainingPlace.GYM),
             gender = Gender.entries.firstOrNull { it.name == prefs[Keys.GENDER] },
+            weeklyMinutesGoal = prefs[Keys.WEEKLY_MINUTES],
+            weeklyDistanceGoalM = prefs[Keys.WEEKLY_DISTANCE_M],
         )
     }
 
@@ -96,6 +100,9 @@ class DataStoreProfileRepository(
             prefs[Keys.GOAL] = profile.goal.name
             prefs[Keys.PLACE] = profile.place.name
             profile.gender?.let { prefs[Keys.GENDER] = it.name } ?: prefs.remove(Keys.GENDER)
+            // Empty goals are not saved, so the defaults apply.
+            profile.weeklyMinutesGoal?.let { prefs[Keys.WEEKLY_MINUTES] = it } ?: prefs.remove(Keys.WEEKLY_MINUTES)
+            profile.weeklyDistanceGoalM?.let { prefs[Keys.WEEKLY_DISTANCE_M] = it } ?: prefs.remove(Keys.WEEKLY_DISTANCE_M)
             prefs[Keys.SETUP_DONE] = true
         }
     }
@@ -110,6 +117,15 @@ class DataStoreProfileRepository(
 
     override suspend fun skipSignIn() {
         dataStore.edit { prefs -> prefs[Keys.SKIPPED_SIGN_IN] = true }
+    }
+
+    override suspend fun clearProfile() {
+        dataStore.edit { prefs ->
+            listOf(
+                Keys.HEIGHT_CM, Keys.WEIGHT_KG, Keys.GOAL_WEIGHT_KG, Keys.GOAL, Keys.PLACE, Keys.GENDER,
+                Keys.WEEKLY_MINUTES, Keys.WEEKLY_DISTANCE_M, Keys.SETUP_DONE, Keys.SKIPPED_SIGN_IN,
+            ).forEach { prefs.remove(it) }
+        }
     }
 
     private inline fun <reified T : Enum<T>> enumOrDefault(name: String?, default: T): T =
