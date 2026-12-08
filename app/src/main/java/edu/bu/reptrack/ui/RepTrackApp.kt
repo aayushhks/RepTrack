@@ -101,6 +101,7 @@ private fun FirstScreen.route(): String = when (this) {
 private val fullScreenRoutes = setOf(
     Routes.SIGN_IN,
     Routes.GOAL_SETUP,
+    Routes.EDIT_STATS,
     Routes.WORKOUT_SESSION,
     Routes.SESSION_PICK,
     Routes.RUN,
@@ -134,8 +135,9 @@ fun RepTrackNavHost(
     modifier: Modifier = Modifier,
     /** A walk or run still recording. A bar above the tabs goes back to it. */
     runInProgress: RunInProgress? = null,
+    /** Tests pass their own, so they can open a screen directly. */
+    navController: NavHostController = rememberNavController(),
 ) {
-    val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val currentRoute = currentDestination?.route ?: startRoute
@@ -265,6 +267,15 @@ fun RepTrackNavHost(
                             }
                         },
                     )
+                }
+
+                // Edit stats from Profile: the same form, filled in, with Save and no plan or skip.
+                composable(
+                    route = Routes.EDIT_STATS,
+                    enterTransition = { slideInFromRight() },
+                    popExitTransition = { slideOutToRight() },
+                ) {
+                    GoalSetupRoute(onFinished = { navController.popBackStack() }, editing = true)
                 }
 
                 // The Workouts tab is a nested graph: Workouts home, then a workout session on top.
@@ -495,8 +506,8 @@ fun RepTrackNavHost(
                 }
                 composable(TopLevelDestination.PROFILE.route) {
                     ProfileRoute(
-                        // Goal setup opens with the saved stats filled in, so it works as an edit screen.
-                        onEditStats = { navController.navigate(Routes.GOAL_SETUP) },
+                        // The setup form, filled in with the saved stats, titled "Edit your stats".
+                        onEditStats = { navController.navigate(Routes.EDIT_STATS) },
                         onSignIn = { navController.navigate(Routes.SIGN_IN) },
                         onSignedOut = {
                             // Clear everything, so Back from sign in leaves the app instead of showing the tabs.

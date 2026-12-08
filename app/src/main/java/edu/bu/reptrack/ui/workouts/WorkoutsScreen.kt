@@ -84,7 +84,6 @@ import edu.bu.reptrack.ui.components.Overline
 import edu.bu.reptrack.ui.components.VoltCard
 import edu.bu.reptrack.ui.components.labelRes
 import edu.bu.reptrack.ui.components.readableWidth
-import edu.bu.reptrack.ui.navigation.Routes
 import edu.bu.reptrack.ui.plan.RoutineNameDialog
 import edu.bu.reptrack.ui.theme.RepTrackTheme
 import edu.bu.reptrack.ui.theme.statStyle
@@ -267,18 +266,14 @@ fun WorkoutsScreen(
             WeekPlanCard(week = state.weekPlan, onOpen = onOpenPlan)
             if (state.otherRoutines.isNotEmpty()) {
                 SectionLabel(R.string.workouts_routines_label)
-                state.otherRoutines.forEach { routine ->
-                    RoutineRow(routine = routine, onStart = { onStartWorkout(routine.id) }, onOpen = { onOpenRoutine(routine.id) })
-                }
+                RoutineList(routines = state.otherRoutines, onStartWorkout = onStartWorkout, onOpenRoutine = onOpenRoutine)
             }
         } else {
             // With no plan there are no workouts to suggest: only what the user makes themselves shows.
             if (state.weekPlan.isNotEmpty()) WeekPlanCard(week = state.weekPlan, onOpen = onOpenPlan)
             if (state.routines.isNotEmpty()) {
                 SectionLabel(R.string.workouts_routines_label)
-                state.routines.forEach { routine ->
-                    RoutineRow(routine = routine, onStart = { onStartWorkout(routine.id) }, onOpen = { onOpenRoutine(routine.id) })
-                }
+                RoutineList(routines = state.routines, onStartWorkout = onStartWorkout, onOpenRoutine = onOpenRoutine)
             }
         }
 
@@ -305,16 +300,6 @@ fun WorkoutsScreen(
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.workouts_new_routine_title), style = MaterialTheme.typography.titleMedium)
         }
-        ListRow(
-            icon = R.drawable.ic_play,
-            iconTint = MaterialTheme.colorScheme.primary,
-            iconContainer = MaterialTheme.colorScheme.surfaceContainerHigh,
-            title = stringResource(R.string.workouts_free_title),
-            subtitle = stringResource(R.string.workouts_free_message),
-            startLabel = stringResource(R.string.workouts_free_title),
-            startTag = "start_free",
-            onStart = { onStartWorkout(Routes.FREE_WORKOUT) },
-        )
         if (state.suggestedRoutines.isNotEmpty()) {
             TextButton(
                 onClick = { showSuggested = true },
@@ -668,6 +653,40 @@ private fun SetUpPlanCard(onSetUpPlan: () -> Unit) {
             ) {
                 Text(stringResource(R.string.workouts_setup_button))
             }
+        }
+    }
+}
+
+/** Only this many routines show at first, so a long list does not push everything else off the screen. */
+private const val ROUTINES_SHOWN = 5
+
+/** The routines, with Show all and Show less when there are more than [ROUTINES_SHOWN]. */
+@Composable
+private fun RoutineList(
+    routines: List<WorkoutTemplate>,
+    onStartWorkout: (routineId: String) -> Unit,
+    onOpenRoutine: (routineId: String) -> Unit,
+) {
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    val shown = if (showAll) routines else routines.take(ROUTINES_SHOWN)
+    shown.forEach { routine ->
+        RoutineRow(routine = routine, onStart = { onStartWorkout(routine.id) }, onOpen = { onOpenRoutine(routine.id) })
+    }
+    if (routines.size > ROUTINES_SHOWN) {
+        TextButton(
+            onClick = { showAll = !showAll },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("routines_toggle"),
+        ) {
+            Text(
+                if (showAll) {
+                    stringResource(R.string.workouts_show_less)
+                } else {
+                    stringResource(R.string.workouts_show_all, routines.size)
+                },
+            )
         }
     }
 }

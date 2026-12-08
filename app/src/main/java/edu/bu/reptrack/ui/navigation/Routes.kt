@@ -7,6 +7,9 @@ object Routes {
     const val SIGN_IN = "sign_in"
     const val GOAL_SETUP = "goal_setup"
 
+    /** The same form as [GOAL_SETUP], opened from Profile with the saved stats filled in. */
+    const val EDIT_STATS = "edit_stats"
+
     // Screens inside the Workouts tab. The tab itself is a nested graph, so it keeps
     // its own back stack: Workouts home, then a workout session on top.
     const val WORKOUTS_HOME = "workouts_home"

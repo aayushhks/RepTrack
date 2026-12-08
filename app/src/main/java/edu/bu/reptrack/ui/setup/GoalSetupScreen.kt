@@ -65,11 +65,15 @@ import edu.bu.reptrack.ui.components.UnitsPicker
 import edu.bu.reptrack.ui.components.readableWidth
 import java.util.Locale
 
-/** Connects the setup screen to its ViewModel and calls [onFinished] once setup is saved or skipped. */
+/**
+ * Connects the setup screen to its ViewModel and calls [onFinished] once setup is saved or skipped.
+ * With [editing] it is the screen to change the saved stats from Profile, not the first setup.
+ */
 @Composable
 fun GoalSetupRoute(
     onFinished: () -> Unit,
     modifier: Modifier = Modifier,
+    editing: Boolean = false,
     viewModel: GoalSetupViewModel = viewModel(factory = GoalSetupViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -94,6 +98,7 @@ fun GoalSetupRoute(
         onUnitsChange = viewModel::onUnitsChange,
         onWeeklyMinutesChange = viewModel::onWeeklyMinutesChange,
         onWeeklyDistanceChange = viewModel::onWeeklyDistanceChange,
+        editing = editing,
     )
 }
 
@@ -117,6 +122,8 @@ fun GoalSetupScreen(
     onUnitsChange: (UnitPrefs) -> Unit = {},
     onWeeklyMinutesChange: (String) -> Unit = {},
     onWeeklyDistanceChange: (String) -> Unit = {},
+    /** Opened from Profile to change the saved stats: a Save button, and no plan card or skip. */
+    editing: Boolean = false,
 ) {
     val focusManager = LocalFocusManager.current
 
@@ -132,12 +139,13 @@ fun GoalSetupScreen(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = stringResource(R.string.setup_title).uppercase(Locale.getDefault()),
+                text = stringResource(if (editing) R.string.edit_stats_title else R.string.setup_title)
+                    .uppercase(Locale.getDefault()),
                 style = MaterialTheme.typography.headlineLarge,
                 modifier = Modifier.semantics { heading() },
             )
             Text(
-                text = stringResource(R.string.setup_subtitle),
+                text = stringResource(if (editing) R.string.edit_stats_subtitle else R.string.setup_subtitle),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -309,13 +317,15 @@ fun GoalSetupScreen(
             )
         }
 
-        PlanCard(plan = state.plan)
+        if (!editing) {
+            PlanCard(plan = state.plan)
 
-        Text(
-            text = stringResource(R.string.setup_private_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+            Text(
+                text = stringResource(R.string.setup_private_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
         Button(
             onClick = onStart,
@@ -324,13 +334,15 @@ fun GoalSetupScreen(
                 .fillMaxWidth()
                 .heightIn(min = 52.dp),
         ) {
-            Text(stringResource(R.string.setup_start))
+            Text(stringResource(if (editing) R.string.edit_stats_save else R.string.setup_start))
         }
-        TextButton(
-            onClick = onSkip,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-        ) {
-            Text(stringResource(R.string.setup_skip))
+        if (!editing) {
+            TextButton(
+                onClick = onSkip,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            ) {
+                Text(stringResource(R.string.setup_skip))
+            }
         }
     }
 }

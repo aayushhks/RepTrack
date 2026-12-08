@@ -36,13 +36,23 @@ class GoalSetupTest {
     private val weights = FakeWeightRepository()
     private val finished = AtomicBoolean(false)
 
-    private fun showSetup() {
+    private fun showSetup(editing: Boolean = false) {
         composeRule.setContent {
             val viewModel = remember { GoalSetupViewModel(repository, weights, SavedStateHandle()) }
             RepTrackTheme {
-                GoalSetupRoute(onFinished = { finished.set(true) }, viewModel = viewModel)
+                GoalSetupRoute(onFinished = { finished.set(true) }, viewModel = viewModel, editing = editing)
             }
         }
+    }
+
+    @Test
+    fun editingStats_showsASaveButton_withoutThePlanOrSkip() {
+        showSetup(editing = true)
+
+        composeRule.onNodeWithText("EDIT YOUR STATS").assertIsDisplayed()
+        composeRule.onNodeWithText("Save").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText("Start my plan").assertDoesNotExist()
+        composeRule.onNodeWithText("Skip for now").assertDoesNotExist()
     }
 
     @Test

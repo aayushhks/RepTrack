@@ -705,4 +705,22 @@ class AccessibilityChecksTest {
             onSkip = {},
         )
     }
+
+    @Test
+    fun editStats() = check {
+        GoalSetupScreen(
+            state = GoalSetupUiState(height = "178", weight = "82", goalWeight = "76", gender = Gender.FEMALE, canSave = true),
+            onHeightChange = {},
+            onHeightFeetChange = {},
+            onHeightInchesChange = {},
+            onWeightChange = {},
+            onGoalWeightChange = {},
+            onGoalSelected = {},
+            onPlaceSelected = {},
+            onGenderSelected = {},
+            onStart = {},
+            onSkip = {},
+            editing = true,
+        )
+    }
 }

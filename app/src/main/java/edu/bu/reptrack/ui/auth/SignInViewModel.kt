@@ -43,6 +43,8 @@ data class SignInUiState(
     val isDone: Boolean = false,
     /** Once [isDone]: true when the user still has to set up their goal, false when that is done. */
     val needsSetup: Boolean = true,
+    /** The app was used without an account, so the workouts on the phone go to the account that signs in. */
+    val usesPhoneData: Boolean = false,
 )
 
 /**
@@ -78,13 +80,14 @@ class SignInViewModel(
 
     private val inMemory = MutableStateFlow(InMemory())
 
-    val uiState: StateFlow<SignInUiState> = combine(email, mode, inMemory) { emailText, modeName, memory ->
-        buildState(emailText, modeName, memory)
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = buildState(email.value, mode.value, inMemory.value),
-    )
+    val uiState: StateFlow<SignInUiState> =
+        combine(email, mode, inMemory, profileRepository.skippedSignIn) { emailText, modeName, memory, skipped ->
+            buildState(emailText, modeName, memory, usesPhoneData = skipped)
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = buildState(email.value, mode.value, inMemory.value, usesPhoneData = false),
+        )
 
     fun onEmailChange(text: String) {
         savedState[KEY_EMAIL] = text
@@ -168,7 +171,7 @@ class SignInViewModel(
 
     private fun currentMode(): SignInMode = SignInMode.valueOf(mode.value)
 
-    private fun buildState(emailText: String, modeName: String, memory: InMemory) = SignInUiState(
+    private fun buildState(emailText: String, modeName: String, memory: InMemory, usesPhoneData: Boolean) = SignInUiState(
         email = emailText,
         password = memory.password,
         mode = SignInMode.valueOf(modeName),
@@ -179,6 +182,7 @@ class SignInViewModel(
         isRestoring = memory.isRestoring,
         isDone = memory.isDone,
         needsSetup = memory.needsSetup,
+        usesPhoneData = usesPhoneData,
     )
 
     companion object {

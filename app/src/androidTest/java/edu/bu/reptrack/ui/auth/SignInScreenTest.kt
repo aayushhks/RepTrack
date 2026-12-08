@@ -27,6 +27,7 @@ import edu.bu.reptrack.ui.theme.RepTrackTheme
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -143,5 +144,20 @@ class SignInScreenTest {
         gate.complete(Unit)
         composeRule.waitUntil(timeoutMillis = 5_000) { needsSetup.get() != null }
         assertEquals(false, needsSetup.get())
+    }
+
+    @Test
+    fun afterUsingTheAppWithoutAnAccount_itSaysThePhonesWorkoutsGoToTheAccount() {
+        runBlocking { profile.skipSignIn() }
+        showSignIn()
+
+        composeRule.onNodeWithTag("phone_data_note").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun aFirstSignIn_hasNoNoteAboutThePhone() {
+        showSignIn()
+
+        composeRule.onNodeWithTag("phone_data_note").assertDoesNotExist()
     }
 }

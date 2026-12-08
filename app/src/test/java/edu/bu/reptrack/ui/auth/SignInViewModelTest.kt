@@ -330,4 +330,22 @@ class SignInViewModelTest {
         assertTrue(viewModel.uiState.value.isDone)
         assertFalse(viewModel.uiState.value.needsSetup)
     }
+
+    @Test
+    fun afterUsingTheAppWithoutAnAccount_signInSaysThePhonesWorkoutsGoToTheAccount() = runTest {
+        profile.skipSignIn()
+
+        val viewModel = newViewModel()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.usesPhoneData)
+    }
+
+    @Test
+    fun aFirstSignIn_saysNothingAboutThePhonesWorkouts() = runTest {
+        val viewModel = newViewModel()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.usesPhoneData)
+    }
 }

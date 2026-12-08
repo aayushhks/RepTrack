@@ -30,11 +30,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,9 +94,13 @@ fun RoutineRoute(
     viewModel: RoutineViewModel = viewModel(factory = RoutineViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(state.deleted) {
+        if (state.deleted) onBack()
+    }
     RoutineScreen(
         state = state,
         onBack = onBack,
+        onDelete = viewModel::delete,
         onStart = { onStart(viewModel.routineId) },
         onAdd = { onAdd(viewModel.routineId) },
         onSwap = { index -> onSwap(viewModel.routineId, index) },
@@ -137,7 +143,21 @@ fun RoutineScreen(
     onDismissWeight: () -> Unit = {},
     /** The user dragged the exercises into a new order: the names, in that order. */
     onReorder: (List<String>) -> Unit = {},
+    /** The user confirmed deleting this routine. */
+    onDelete: () -> Unit = {},
 ) {
+    // Saveable, so the confirm dialog is still open after the phone is rotated.
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    if (confirmDelete) {
+        DeleteRoutineDialog(
+            name = state.name,
+            onConfirm = {
+                confirmDelete = false
+                onDelete()
+            },
+            onDismiss = { confirmDelete = false },
+        )
+    }
     state.editingWeight?.let { editing ->
         WeightDialog(editing, onWeightInput, onSaveWeight, onDismissWeight)
     }
@@ -182,6 +202,9 @@ fun RoutineScreen(
                         Icon(painterResource(R.drawable.ic_share), contentDescription = stringResource(R.string.share_workout))
                     }
                 }
+                if (state.canDelete) {
+                    RoutineMenu(name = state.name, onDelete = { confirmDelete = true })
+                }
             }
         }
 
@@ -198,6 +221,44 @@ fun RoutineScreen(
             else -> RoutineContent(state, onStart, onAdd, onSwap, onRemove, onMoveUp, onMoveDown, onReset, onHowTo, onEditWeight, onReorder)
         }
     }
+}
+
+/** The ⋮ menu in the header of one of the user's own routines. */
+@Composable
+private fun RoutineMenu(name: String, onDelete: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.testTag("routine_menu")) {
+            Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.routine_more, name))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.plan_delete)) },
+                onClick = {
+                    open = false
+                    onDelete()
+                },
+                modifier = Modifier.testTag("routine_delete"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeleteRoutineDialog(name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.plan_delete_title, name)) },
+        text = { Text(stringResource(R.string.plan_delete_message)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm, modifier = Modifier.testTag("routine_delete_confirm")) {
+                Text(stringResource(R.string.plan_delete), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.plan_cancel)) }
+        },
+    )
 }
 
 /** The words to send for a saved workout: its name, then every exercise with its planned weight if it has one. */
