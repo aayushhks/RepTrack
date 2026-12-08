@@ -67,6 +67,27 @@ class GoalSetupViewModelTest {
     }
 
     @Test
+    fun losingWeight_withAHigherGoalWeight_showsAnError_andBlocksSave() = runTest {
+        val viewModel = newViewModel()
+        viewModel.onHeightChange("178")
+        viewModel.onWeightChange("120")
+        viewModel.onGoalWeightChange("160")
+        viewModel.onGenderSelected(Gender.MALE)
+        viewModel.onGoalSelected(FitnessGoal.LOSE_WEIGHT)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.goalWeightConflict)
+        assertFalse(viewModel.uiState.value.canSave)
+
+        // Building muscle takes a higher goal weight, so the same numbers can be saved.
+        viewModel.onGoalSelected(FitnessGoal.BUILD_MUSCLE)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.goalWeightConflict)
+        assertTrue(viewModel.uiState.value.canSave)
+    }
+
+    @Test
     fun outOfRangeHeight_showsError_andBlocksSave() = runTest {
         val viewModel = newViewModel()
 

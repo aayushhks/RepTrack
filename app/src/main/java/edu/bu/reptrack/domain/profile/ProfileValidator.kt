@@ -29,6 +29,13 @@ object ProfileValidator {
         return out.toString().take(6)
     }
 
+    /**
+     * Whether the goal weight suits the goal: losing weight needs a goal weight below the current
+     * weight. Building muscle and staying fit take any goal weight. Both weights in the same unit.
+     */
+    fun goalWeightFits(goal: FitnessGoal, weight: Float, goalWeight: Float): Boolean =
+        goal != FitnessGoal.LOSE_WEIGHT || goalWeight < weight
+
     /** Builds a profile when every field is valid, otherwise returns null. A gender has to be picked. */
     fun toProfile(
         height: String,
@@ -42,6 +49,7 @@ object ProfileValidator {
         if (check(weight, WEIGHT_KG_RANGE) != null) return null
         if (check(goalWeight, WEIGHT_KG_RANGE) != null) return null
         if (gender == null) return null
+        if (!goalWeightFits(goal, weight.trim().toFloat(), goalWeight.trim().toFloat())) return null
         return UserProfile(
             heightCm = height.trim().toFloat(),
             weightKg = weight.trim().toFloat(),

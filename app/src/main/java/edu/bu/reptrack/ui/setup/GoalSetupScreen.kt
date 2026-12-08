@@ -240,6 +240,7 @@ fun GoalSetupScreen(
                 unit = state.units.weight.label,
                 error = state.goalWeightError,
                 rangeError = bodyWeightErrorText(state.units.weight),
+                otherError = if (state.goalWeightConflict) stringResource(R.string.setup_goal_weight_lose_error) else null,
                 tag = "field_goal_weight",
                 imeAction = ImeAction.Done,
                 onImeAction = { focusManager.clearFocus() },
@@ -362,12 +363,14 @@ private fun NumberField(
     keyboardType: KeyboardType = KeyboardType.Decimal,
     /** Shown while the box is empty, like the default a weekly goal falls back to. */
     placeholder: String? = null,
+    /** A problem with a valid number, such as a goal weight that doesn't fit the goal. */
+    otherError: String? = null,
 ) {
     val errorText = when (error) {
         FieldError.NOT_A_NUMBER -> stringResource(R.string.error_not_number)
         FieldError.OUT_OF_RANGE -> rangeError
         FieldError.EMPTY, null -> null
-    }
+    } ?: otherError
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,

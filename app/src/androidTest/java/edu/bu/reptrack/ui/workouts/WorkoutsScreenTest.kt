@@ -109,13 +109,30 @@ class WorkoutsScreenTest {
     }
 
     @Test
-    fun suggestedRoutines_listThem_andPickingOneReportsIt() {
+    fun suggestedRoutines_askBeforeAddingOne() {
         show(stateFor(null).copy(suggestedRoutines = SuggestedRoutines.forPlan(PlanType.UPPER_LOWER)))
 
         composeRule.onNodeWithTag("suggested_routines").performScrollTo().performClick()
         composeRule.onNodeWithTag("suggested_push").performClick()
 
+        // Tapping one only asks; nothing is added until the user confirms.
+        composeRule.onNodeWithText("Add Push to your workouts?").assertIsDisplayed()
+        assertEquals(null, addedSuggestion)
+        composeRule.onNodeWithTag("suggested_confirm_add").performClick()
+
         assertEquals("push", addedSuggestion)
+    }
+
+    @Test
+    fun suggestedRoutines_backFromTheQuestion_addsNothing_andShowsTheListAgain() {
+        show(stateFor(null).copy(suggestedRoutines = SuggestedRoutines.forPlan(PlanType.UPPER_LOWER)))
+
+        composeRule.onNodeWithTag("suggested_routines").performScrollTo().performClick()
+        composeRule.onNodeWithTag("suggested_push").performClick()
+        composeRule.onNodeWithTag("suggested_confirm_back").performClick()
+
+        assertEquals(null, addedSuggestion)
+        composeRule.onNodeWithTag("suggested_push").performScrollTo().assertIsDisplayed()
     }
 
     @Test

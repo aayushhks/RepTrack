@@ -94,6 +94,27 @@ class GoalSetupTest {
     }
 
     @Test
+    fun loseWeight_withAGoalAboveTheWeight_showsError_untilAnotherGoalIsPicked() {
+        showSetup()
+        val error = "To lose weight, enter less than your weight"
+
+        composeRule.onNodeWithTag("field_height").performScrollTo().performTextInput("178")
+        composeRule.onNodeWithTag("field_weight").performScrollTo().performTextInput("120")
+        composeRule.onNodeWithTag("field_goal_weight").performScrollTo().performTextInput("160")
+        composeRule.onNodeWithTag("gender_male").performScrollTo().performClick()
+        composeRule.onNodeWithText("Lose weight").performScrollTo().performClick()
+
+        composeRule.onNodeWithText(error, useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Start my plan").performScrollTo().assertIsNotEnabled()
+
+        // Gaining up to a higher goal weight is fine with another goal.
+        composeRule.onNodeWithText("Build muscle").performScrollTo().performClick()
+
+        composeRule.onNodeWithText(error, useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Start my plan").performScrollTo().assertIsEnabled()
+    }
+
+    @Test
     fun skip_finishesWithoutSavingAProfile() {
         showSetup()
 

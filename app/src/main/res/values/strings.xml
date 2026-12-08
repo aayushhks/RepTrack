@@ -14,6 +14,8 @@
     <string name="setup_height">Height</string>
     <string name="setup_weight">Weight</string>
     <string name="setup_goal_weight">Goal weight</string>
+    <!-- Under the goal weight when the goal is Lose weight but the goal weight is not below the current weight -->
+    <string name="setup_goal_weight_lose_error">To lose weight, enter less than your weight</string>
     <string name="unit_cm">cm</string>
     <string name="unit_kg">kg</string>
     <string name="unit_ft">ft</string>
@@ -95,7 +97,14 @@
     <string name="workouts_new_routine_message">Name it, then pick your own exercises.</string>
     <string name="workouts_suggested_title">Suggested workouts</string>
     <string name="workouts_suggested_message">Ideas that fit your plan. Add one to your workouts.</string>
-    <string name="workouts_suggested_hint">Adds the workout to yours. You can change its exercises after.</string>
+    <string name="workouts_suggested_hint">Tap one to add it to your workouts.</string>
+    <!-- Asked before a suggested workout is added. Example: "Add Push to your workouts?" -->
+    <string name="workouts_suggested_confirm_title">Add %1$s to your workouts?</string>
+    <string name="workouts_suggested_confirm_message">You can change its exercises after.</string>
+    <!-- Shown when the user is on the suggested plan: adding a workout turns it into their custom plan -->
+    <string name="workouts_suggested_confirm_own_plan">Your plan becomes a custom plan. Its workouts and days stay the same.</string>
+    <string name="workouts_suggested_add">Add workout</string>
+    <string name="workouts_suggested_back">Back</string>
     <string name="workouts_run_title">Walk or run</string>
     <string name="workouts_run_message">Live distance, time, pace and calories with GPS. Your route is only backed up to your own account.</string>
     <string name="workouts_run_start">Start a walk or run</string>

@@ -157,6 +157,8 @@ fun WorkoutsScreen(
 ) {
     var showNewRoutine by rememberSaveable { mutableStateOf(false) }
     var showSuggested by rememberSaveable { mutableStateOf(false) }
+    // The suggested workout the user tapped, waiting for them to confirm. Kept on rotation.
+    var confirmSuggestedId by rememberSaveable { mutableStateOf<String?>(null) }
 
     // A routine the user just made opens right away, so its exercises can be added.
     LaunchedEffect(state.createdRoutineId) {
@@ -182,9 +184,24 @@ fun WorkoutsScreen(
             routines = state.suggestedRoutines,
             onPick = { id ->
                 showSuggested = false
-                onAddSuggested(id)
+                confirmSuggestedId = id
             },
             onDismiss = { showSuggested = false },
+        )
+    }
+    state.suggestedRoutines.firstOrNull { it.id == confirmSuggestedId }?.let { routine ->
+        AddSuggestedDialog(
+            routine = routine,
+            makesPlanOwn = !state.isCustomPlan,
+            onConfirm = {
+                confirmSuggestedId = null
+                onAddSuggested(routine.id)
+            },
+            onBack = {
+                confirmSuggestedId = null
+                showSuggested = true
+            },
+            onDismiss = { confirmSuggestedId = null },
         )
     }
     if (state.isLoading) {
@@ -316,7 +333,7 @@ fun WorkoutsScreen(
     }
 }
 
-/** Extra routines to pick from. Picking one adds it to the user's plan and opens it. */
+/** Extra routines to pick from. Picking one asks before it is added to the user's plan. */
 @Composable
 private fun SuggestedRoutinesDialog(routines: List<SuggestedRoutine>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
@@ -354,6 +371,51 @@ private fun SuggestedRoutinesDialog(routines: List<SuggestedRoutine>, onPick: (S
         confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.session_cancel)) }
+        },
+    )
+}
+
+/**
+ * Asks before a suggested workout is added, since adding it changes the user's workouts (and, on
+ * the suggested plan, makes the plan their own). Back returns to the list.
+ */
+@Composable
+private fun AddSuggestedDialog(
+    routine: SuggestedRoutine,
+    makesPlanOwn: Boolean,
+    onConfirm: () -> Unit,
+    onBack: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.workouts_suggested_confirm_title, routine.name)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(text = routine.exercises.joinToString(", "), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = stringResource(R.string.workouts_suggested_confirm_message),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (makesPlanOwn) {
+                    Text(
+                        text = stringResource(R.string.workouts_suggested_confirm_own_plan),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, modifier = Modifier.testTag("suggested_confirm_add")) {
+                Text(stringResource(R.string.workouts_suggested_add))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onBack, modifier = Modifier.testTag("suggested_confirm_back")) {
+                Text(stringResource(R.string.workouts_suggested_back))
+            }
         },
     )
 }

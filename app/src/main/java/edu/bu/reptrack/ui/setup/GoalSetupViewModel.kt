@@ -58,6 +58,8 @@ data class GoalSetupUiState(
     val heightInchesError: FieldError? = null,
     val weightError: FieldError? = null,
     val goalWeightError: FieldError? = null,
+    /** The goal is to lose weight, but the goal weight is not below the current weight. */
+    val goalWeightConflict: Boolean = false,
     val weeklyMinutesError: FieldError? = null,
     val weeklyDistanceError: FieldError? = null,
     val plan: StarterPlan = StarterPlan.suggest(FitnessGoal.LOSE_WEIGHT, TrainingPlace.GYM),
@@ -321,6 +323,7 @@ class GoalSetupViewModel(
             val cm = heightCm() ?: return null
             if (ProfileValidator.check(weight, weightRange) != null) return null
             if (ProfileValidator.check(goalWeight, weightRange) != null) return null
+            if (!ProfileValidator.goalWeightFits(goal, weight.trim().toFloat(), goalWeight.trim().toFloat())) return null
             val gender = gender ?: return null
             if (optionalError(weeklyMinutes, Units.WEEKLY_MINUTES_RANGE) != null) return null
             if (optionalError(weeklyDistance, distanceRange) != null) return null
@@ -355,6 +358,12 @@ class GoalSetupViewModel(
                 else -> FieldError.OUT_OF_RANGE
             }
 
+            // Both weights are valid, but they point the wrong way for a goal to lose weight.
+            val weightValue = weight.trim().toFloatOrNull()?.takeIf { ProfileValidator.check(weight, weightRange) == null }
+            val goalWeightValue = goalWeight.trim().toFloatOrNull()?.takeIf { ProfileValidator.check(goalWeight, weightRange) == null }
+            val goalWeightConflict = weightValue != null && goalWeightValue != null &&
+                !ProfileValidator.goalWeightFits(goal, weightValue, goalWeightValue)
+
             return GoalSetupUiState(
                 height = height,
                 heightFeet = feet,
@@ -372,6 +381,7 @@ class GoalSetupViewModel(
                 heightInchesError = inchesError,
                 weightError = errorFor(weight, weightRange),
                 goalWeightError = errorFor(goalWeight, weightRange),
+                goalWeightConflict = goalWeightConflict,
                 weeklyMinutesError = optionalError(weeklyMinutes, Units.WEEKLY_MINUTES_RANGE),
                 weeklyDistanceError = optionalError(weeklyDistance, distanceRange),
                 plan = StarterPlan.suggest(goal, place),

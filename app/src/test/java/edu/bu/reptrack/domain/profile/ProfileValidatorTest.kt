@@ -1,7 +1,9 @@
 package edu.bu.reptrack.domain.profile
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProfileValidatorTest {
@@ -60,5 +62,28 @@ class ProfileValidatorTest {
     @Test
     fun toProfile_withoutAGender_returnsNull() {
         assertNull(ProfileValidator.toProfile("178", "82", "76", FitnessGoal.STAY_FIT, TrainingPlace.GYM, null))
+    }
+
+    @Test
+    fun losingWeight_needsAGoalWeightBelowTheCurrentWeight() {
+        assertTrue(ProfileValidator.goalWeightFits(FitnessGoal.LOSE_WEIGHT, 120f, 100f))
+        assertFalse(ProfileValidator.goalWeightFits(FitnessGoal.LOSE_WEIGHT, 120f, 160f))
+        assertFalse(ProfileValidator.goalWeightFits(FitnessGoal.LOSE_WEIGHT, 120f, 120f))
+    }
+
+    @Test
+    fun buildingMuscleAndStayingFit_takeAnyGoalWeight() {
+        assertTrue(ProfileValidator.goalWeightFits(FitnessGoal.BUILD_MUSCLE, 120f, 160f))
+        assertTrue(ProfileValidator.goalWeightFits(FitnessGoal.BUILD_MUSCLE, 120f, 100f))
+        assertTrue(ProfileValidator.goalWeightFits(FitnessGoal.STAY_FIT, 120f, 160f))
+    }
+
+    @Test
+    fun toProfile_rejectsAGoalToLoseWeight_withAHigherGoalWeight() {
+        assertNull(ProfileValidator.toProfile("178", "120", "160", FitnessGoal.LOSE_WEIGHT, TrainingPlace.GYM, Gender.MALE))
+        assertEquals(
+            100f,
+            ProfileValidator.toProfile("178", "120", "100", FitnessGoal.LOSE_WEIGHT, TrainingPlace.GYM, Gender.MALE)?.goalWeightKg,
+        )
     }
 }
